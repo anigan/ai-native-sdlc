@@ -15,7 +15,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Select Git object format from the event revision
+        id: format
+        run: |
+          case "${#GITHUB_SHA}" in
+            40) echo "hash=sha1" >> "$GITHUB_OUTPUT" ;;
+            64) echo "hash=sha256" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        env:
+          GIT_DEFAULT_HASH: ${{ steps.format.outputs.hash }}
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
