@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from . import branches, factory
+from . import branches, factory, insight
 from .engine import (ARTIFACTS, CLARIFY, POLICY, ROOT, STAGES, answer, ask, declare, evaluate, init,
                      path_for, record_decision, require, signal)
 
@@ -49,6 +49,7 @@ def parse():
     for field in ["title", "author", "source"]:
         new.add_argument("--" + field, required=True)
     new.add_argument("--risk", action="append", required=True, choices=["routine", *POLICY["sensitive"]])
+    new.add_argument("--fix", action="store_true", help="Bug fix. Needs a failing test locked before the code")
     actions.add_parser("status", help="Find the next incomplete stage").add_argument("id")
     gate = actions.add_parser("check", help="Fail unless evidence is complete through a stage")
     gate.add_argument("id")
@@ -77,6 +78,16 @@ def parse():
     done = actions.add_parser("declare", help="State that every question and assumption at a stage is recorded")
     done.add_argument("id")
     done.add_argument("stage", choices=CLARIFY)
+    lock = actions.add_parser("lock-test", help="Freeze tests that reproduce a bug, before fixing it")
+    lock.add_argument("id")
+    lock.add_argument("paths", nargs="+")
+    lock.add_argument("--failure", required=True, help="The failure you observed")
+    free = actions.add_parser("unlock-test", help="Let a locked test change. Agents must not run this")
+    free.add_argument("id")
+    free.add_argument("path")
+    free.add_argument("--by", required=True)
+    free.add_argument("--reason", required=True)
+    insight.add_parser(actions)
     board = actions.add_parser("dashboard", help="Summarize current work")
     board.add_argument("--markdown", action="store_true")
     watch = actions.add_parser("signal", help="Classify an observed rate and optionally draft a follow-up")
@@ -106,6 +117,8 @@ def main():
         return branches.run(args)
     if args.cmd == "factory":
         return factory.run(args)
+    if args.cmd in ("drift", "metrics"):
+        return insight.run(args)
     if args.cmd == "demo":
         if args.factory:
             from .factory_demo import walk
@@ -116,7 +129,7 @@ def main():
                 print(row)
         return 0
     if args.cmd == "init":
-        init(root, args.id, args.author, args.title, args.risk, args.source)
+        init(root, args.id, args.author, args.title, args.risk, args.source, args.fix)
     elif args.cmd == "import-event":
         from .events import decode
         title, source = decode(args.kind, args.file)
@@ -129,6 +142,10 @@ def main():
         answer(root, args.id, args.number, args.by, args.text, args.confirm, args.reference, args.replace)
     elif args.cmd == "declare":
         declare(root, args.id, args.stage)
+    elif args.cmd == "lock-test":
+        branches.lock_tests(ROOT, args.id, args.paths, args.failure)
+    elif args.cmd == "unlock-test":
+        branches.unlock_test(ROOT, args.id, args.path, args.by, args.reason)
     elif args.cmd == "dashboard":
         data = dashboard(root)
         if args.markdown:
@@ -141,7 +158,7 @@ def main():
         if args.new_id:
             require(level == "incident", "Only incident readings open an intent")
             folder = init(root, args.new_id, args.author, f"Investigate {args.metric} at {args.value:g}",
-                          args.risk, args.source)
+                          args.risk, args.source, fix=True)
             template = (ROOT / "templates/incident.md").read_text(encoding="utf-8")
             (folder / "incident.md").write_text(template.replace("{{id}}", args.new_id).replace(
                 "[TODO]", f"Observed {args.metric} = {args.value:g}. Confirm impact and duration.", 1),

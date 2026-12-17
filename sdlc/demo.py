@@ -26,7 +26,7 @@ CONTENT = {
     "plan.md": [
         "Modify events/query.py and tests/test_query.py.",
         "Add isolation and invalid-value cases, then filter before paging.",
-        "AC-1 uses T1 and AC-2 uses T2. Run python -m unittest tests.test_query.",
+        "AC-1 uses T1 and AC-2 uses T2. Run python3 -m unittest tests.test_query.",
         "Revert the optional parameter handler if error rate climbs."],
     "build.md": ["Added an allowlisted outcome filter in events/query.py.", "No deviation.",
                  "See build.json for the synthetic revision. Build with the fixture runtime."],

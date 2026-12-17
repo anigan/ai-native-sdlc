@@ -2,13 +2,13 @@
 
 ## Choose the scope
 
-Keep one change per directory under artifacts/ and one branch per change. Start it with `python -m sdlc feature start` as described in [parallel features](parallel-and-factory.md). Use an uppercase ID such as PAY-42. Treat change.json as the index. Keep the authoritative ticket or incident reference in source. Use a stable handle for author. In a public project use only publishable content, including in logs and URLs.
+Keep one change per directory under artifacts/ and one branch per change. Start it with `python3 -m sdlc feature start` as described in [parallel features](parallel-and-factory.md). Use an uppercase ID such as PAY-42. Treat change.json as the index. Keep the authoritative ticket or incident reference in source. Use a stable handle for author. In a public project use only publishable content, including in logs and URLs.
 
 Use one or more --risk flags from [gates.json](../policies/gates.json). Use routine alone only if no elevated category applies. A change involving identity, personal data, cross-region movement, privilege, production infrastructure or AI tools needs additional review. Reclassify the change whenever its scope expands.
 
 ## Complete one stage at a time
 
-Run `python -m sdlc status PAY-42`. A draft reports the first incomplete requirement. Fill the generated Markdown sections without changing their headings. Resolve every [TODO]. TBD, FIXME and upper-case UNKNOWN also count as unfinished. State the reason when a section is inapplicable. The validator checks structure. Reviewers judge accuracy and adequacy.
+Run `python3 -m sdlc status PAY-42`. A draft reports the first incomplete requirement. Fill the generated Markdown sections without changing their headings. Resolve every [TODO]. TBD, FIXME and upper-case UNKNOWN also count as unfinished. State the reason when a section is inapplicable. The validator checks structure. Reviewers judge accuracy and adequacy.
 
 At design, put one criterion per line in spec.md. Keep IDs unique.
 
@@ -20,21 +20,21 @@ At design, put one criterion per line in spec.md. Keep IDs unique.
 For elevated work complete threat-model.md before review. At plan, specify the exact paths, commands, expected outcomes and rollback steps. On a feature branch also list the product files or directories in scope.json. The plan approval covers that list and the branch check enforces it. Before product changes require a successful exit from the following command.
 
 ```sh
-python -m sdlc check PAY-42 --through plan
+python3 -m sdlc check PAY-42 --through plan
 ```
 
 ## Settle questions and assumptions
 
-A change in status clarify lists open items. The requester or another person who knows the answer replies with `python -m sdlc answer ID Q-1 --by HANDLE --text "..."`, or `--confirm` to accept an assumption as written. Use `--replace` to change an answer. Agents may run ask and declare, never answer. The tool refuses the sdlc role names, but like every receipt here an answer is not authenticated.
+A change in status clarify lists open items. The requester or another person who knows the answer replies with `python3 -m sdlc answer ID Q-1 --by HANDLE --text "..."`, or `--confirm` to accept an assumption as written. Use `--replace` to change an answer. Agents may run ask and declare, never answer. The tool refuses the sdlc role names, but like every receipt here an answer is not authenticated.
 
-Before a gate opens, the drafter runs `python -m sdlc declare ID STAGE` to state that nothing is left to ask. Every answer must be cited by its Q number in that stage's document. Answering after the build clears the build revision, because the answer may change the code.
+Before a gate opens, the drafter runs `python3 -m sdlc declare ID STAGE` to state that nothing is left to ask. Every answer must be cited by its Q number in that stage's document. Answering after the build clears the build revision, because the answer may change the code.
 
 ## Link decisions
 
 When status is awaiting, the output lists the outstanding roles and a digest. An authorized human reviews the exact evidence, makes the decision in the authoritative system and links that decision. Provide the digest that was reviewed. Never have an agent impersonate a reviewer.
 
 ```sh
-python -m sdlc record PAY-42 intent --role product --by casey --reference "reviews/83/decision/7" --digest REVIEWED_SHA256
+python3 -m sdlc record PAY-42 intent --role product --by casey --reference "reviews/83/decision/7" --digest REVIEWED_SHA256
 ```
 
 Replace the example identity, reference and digest. Record only an actual acceptance. For rejection, keep the decision in the external review, revise the artifact and repeat. A revoked acceptance requires external blocking and removal of its receipt by a trusted maintainer through review.
@@ -60,8 +60,8 @@ Document the actual verification in the matching Markdown files. If product code
 For a committed candidate, the following commands illustrate an evidence check and a stronger Git comparison. Substitute the real SHA and target.
 
 ```sh
-python -m sdlc check PAY-42 --through review --revision FULL_COMMIT_SHA
-python hooks/check_candidate.py PAY-42 --through release --revision FULL_COMMIT_SHA --environment staging
+python3 -m sdlc check PAY-42 --through review --revision FULL_COMMIT_SHA
+python3 hooks/check_candidate.py PAY-42 --through release --revision FULL_COMMIT_SHA --environment staging
 ```
 
 The second command expects the candidate to be the only product code present. With several features in progress, add `--base origin/main` on a feature branch or `--landed` on main. These allow other landed changes and still refuse any edit nobody reviewed.
@@ -73,7 +73,15 @@ Both commands exit nonzero on missing evidence. The hook also requires a clean G
 After an externally authorized deployment, compare rates over comparable windows with enough traffic. Example defaults classify error rates from 1% as warnings and from 3% as incidents. Calibrate [thresholds](../policies/gates.json) to the service. Use 0.04 for four percent.
 
 ```sh
-python -m sdlc signal error-rate 0.04 --new-id FIX-43 --author oncall --source alert/83 --risk identity
+python3 -m sdlc signal error-rate 0.04 --new-id FIX-43 --author oncall --source alert/83 --risk identity
 ```
+
+This opens a bug fix, so it needs a locked failing test. For a trend with no fixed limit, save at least 28 comparable readings, oldest first, and run `python3 -m sdlc drift FILE`. The baseline is every reading except the last eight.
+
+| Tier | Meaning | Agent may |
+| --- | --- | --- |
+| normal, log | Within the usual spread | Note it |
+| diagnose | Beyond 2 sigma, or a sustained shift | Investigate read-only |
+| propose | Latest reading beyond 3 sigma | Draft a corrective change |
 
 Complete FIX-43/incident.md and FIX-43/intent.md under artifacts/. Record FIX-43 in the originating observe.json follow_up. Warnings require an investigation reference. Incidents require a separate, filled intent. Complete means the evidence chain is present. Incident resolution still belongs to the on-call owner. Add a regression and confirm recovery with fresh telemetry.

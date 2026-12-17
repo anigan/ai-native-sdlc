@@ -122,6 +122,18 @@ class Factory(unittest.TestCase):
         own = Path(row["path"]) / "artifacts/DEMO-2"
         self.assertEqual(load(own / "build.json")["revision"], "")
 
+    def test_bug_fix_in_the_factory(self):
+        item = dict(ITEMS[1], fix=True)
+        lock = ("sys.path.insert(0, %r); from sdlc.branches import lock_tests; stage == 'build' and "
+                "lock_tests(Path.cwd(), key, ['app/export.py'], 'AssertionError: reproduced'); " % str(factory.ROOT))
+        self.make([item])
+        self.until("land", agent=self.agent_then(lock))
+        self.root = self.root / "b"
+        self.make([item])
+        row = self.until("blocked", agent=self.agent_then(lock + "stage == 'build' and "
+                                                          "Path('app/export.py').write_text('weaker')"))
+        self.assertIn("edited a locked test: app/export.py", row["detail"])
+
     def test_scope_is_enforced_during_build(self):
         self.make()
         row = self.until("blocked", agent=self.agent_then("stage == 'build' and Path('other.py').write_text('x')"))

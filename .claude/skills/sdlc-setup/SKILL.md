@@ -1,6 +1,6 @@
 ---
 name: sdlc-setup
-description: "Install or check the SDLC framework in a project so the other sdlc skills and agents can run."
+description: "Installs or checks the SDLC framework in a project. Use when asked to set up the AI-native SDLC, or when another sdlc skill reports that the sdlc/ folder is missing."
 ---
 
 The sdlc skills and agents need files inside the project: the sdlc/ command line tool, policies, templates and AGENTS.md rules. This skill puts them there.

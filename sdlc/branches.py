@@ -6,8 +6,8 @@ import re
 import subprocess
 import sys
 
-from .engine import (POLICY, ROOT, evaluate, init, load, path_for, require, unique, validate_meta,
-                     validate_scope)
+from .engine import (POLICY, ROOT, evaluate, human, init, load, meaningful, path_for, regression, require, unique,
+                     validate_meta, validate_scope)
 
 PREFIX = "feature/"
 # Every decision digest covers these two files. Editing them reopens all changes in flight.
@@ -157,7 +157,52 @@ def commit(repo, message, *paths):
         git(repo, "commit", "-m", message, "--", *paths)
 
 
-def start(repo, key, author, title, risks, source, base, depends_on=()):
+def lock_tests(repo, key, names, failure):
+    """Freeze tests that reproduce a bug, before the fix. Only a person can release one."""
+    path = path_for(repo / "artifacts", key)
+    data = regression(path)
+    require(data is not None, f"{key} is not a bug fix. Start it with --fix")
+    require(meaningful(failure), "Quote the failure you observed")
+    for name in names:
+        file = repo / name
+        require(is_product(name) and file.is_file() and not file.is_symlink()
+                and file.resolve().is_relative_to(repo.resolve()), f"No test file {name}")
+        blob = git(repo, "hash-object", f"--path={name}", "--", name).strip()
+        require(data["tests"].get(name, blob) == blob, f"{name} changed after it was locked")
+        data["tests"][name] = blob
+    data["failure"] = failure
+    write_regression(path, data)
+
+
+def unlock_test(repo, key, name, by, reason):
+    path = path_for(repo / "artifacts", key)
+    data = regression(path)
+    require(data and name in data["tests"], f"{name} is not locked")
+    human(by)
+    require(meaningful(reason), "Give a reason")
+    data["unlocked"].append(dict(path=name, blob=data["tests"].pop(name), by=by, reason=reason))
+    write_regression(path, data)
+
+
+def write_regression(path, data):
+    (path / "regression.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def broken_locks(repo, key, revision=None):
+    """List locked tests that differ in a commit, or in the working files."""
+    data = regression(path_for(repo / "artifacts", key)) or dict(tests={})
+    found = set()
+    for name, blob in data["tests"].items():
+        if revision:
+            now = git(repo, "rev-parse", "--verify", "--quiet", f"{revision}:{name}", ok=(0, 1, 128)).strip()
+        else:
+            now = git(repo, "hash-object", f"--path={name}", "--", name).strip() if (repo / name).is_file() else ""
+        if now != blob:
+            found.add(name)
+    return found
+
+
+def start(repo, key, author, title, risks, source, base, depends_on=(), fix=False):
     path_for(Path("."), key)
     validate_meta(dict(id=key, author=author, title=title, risks=risks, source=source), key)
     validate_scope(dict(paths=["placeholder"], depends_on=list(depends_on)), key)
@@ -168,7 +213,7 @@ def start(repo, key, author, title, risks, source, base, depends_on=()):
     require(not path.exists(), f"{path} already exists")
     git(repo, "worktree", "add", "--no-track", "-b", branch, str(path), base)
     try:
-        folder = init(path / "artifacts", key, author, title, risks, source)
+        folder = init(path / "artifacts", key, author, title, risks, source, fix)
         (folder / "scope.json").write_text(
             json.dumps(dict(paths=[], depends_on=list(depends_on)), indent=2) + "\n", encoding="utf-8")
         commit(path, f"{key}: open change", f"artifacts/{key}")
@@ -249,6 +294,8 @@ def check(repo, key, base, draft=False, through="review"):
     ours = verify_integration(repo, state["revision"], base, head)
     outside = {name for name in ours if not covers(scope["paths"], name)}
     require(not outside, f"Files outside the approved scope: {brief(outside)}")
+    loosened = broken_locks(repo, key, state["revision"])
+    require(not loosened, f"The fix changed a locked test: {brief(loosened)}. A person must unlock it")
     for item in scope["depends_on"]:
         require(landed(repo, item, base), f"Land {item} first")
     return state
@@ -335,6 +382,7 @@ def add_parser(actions):
             for field in ("title", "author", "source"):
                 p.add_argument("--" + field, required=True)
             p.add_argument("--risk", action="append", required=True, choices=["routine", *POLICY["sensitive"]])
+            p.add_argument("--fix", action="store_true", help="Bug fix. Needs a failing test locked before the code")
             p.add_argument("--after", action="append", default=[], metavar="ID", help="Change that must land first")
         if verb in ("check", "gate"):
             p.add_argument("--draft", action="store_true", help="Check isolation only, for unfinished work")
@@ -364,7 +412,7 @@ def run(args):
                   f"{r['behind']} | {', '.join(r['overlaps']) or '-'} |")
     elif args.verb == "start":
         require_framework(repo, base)
-        path = start(repo, args.id, args.author, args.title, args.risk, args.source, base, args.after)
+        path = start(repo, args.id, args.author, args.title, args.risk, args.source, base, args.after, args.fix)
         print(f"{PREFIX + args.id} is open at {path}")
     elif args.verb == "open":
         print(f"{PREFIX + args.id} is open at {reopen(repo, args.id, base)}")

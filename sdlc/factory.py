@@ -18,11 +18,11 @@ import tempfile
 
 from . import branches
 from .branches import GATE_FILES, PREFIX, Stale, brief, changed, commit_id, covers, dirty, git, is_product
-from .engine import FLOW, ROOT, STAGES, CLARIFY, clarifications, evaluate, load, path_for, require, validate_meta, validate_scope
+from .engine import FLOW, ROOT, STAGES, CLARIFY, clarifications, evaluate, load, path_for, regression, require, validate_meta, validate_scope
 
 # Files each stage may write inside artifacts/ID. Everything else there is off limits to agents.
 WRITES = {"intent": {"intent.md"}, "design": {"spec.md", "threat-model.md", "change.json"},
-          "plan": {"plan.md", "scope.json"}, "build": {"build.md", "build.json"},
+          "plan": {"plan.md", "scope.json"}, "build": {"build.md", "build.json", "regression.json"},
           "test": {"tests.md", "test.json"}, "review": {"review.md", "review.json"},
           "release": {"release.md", "release.json"}, "observe": {"observation.md", "observe.json"}}
 RUNNING = set()
@@ -87,8 +87,9 @@ def read_backlog(repo, cfg):
     require(isinstance(items, list), "The backlog is a JSON list, highest priority first")
     for item in items:
         require(isinstance(item, dict) and {"id", "title", "author", "source", "risks"} <= set(item)
-                <= {"id", "title", "author", "source", "risks", "depends_on"},
-                "Backlog items need id, title, author, source, risks and optional depends_on")
+                <= {"id", "title", "author", "source", "risks", "depends_on", "fix"},
+                "Backlog items need id, title, author, source, risks and optional depends_on and fix")
+        require(type(item.get("fix", False)) is bool, "fix is true or false")
         path_for(Path("."), item["id"])
         validate_meta(item, item["id"])
         validate_scope(dict(paths=["placeholder"], depends_on=item.get("depends_on", [])), item["id"])
@@ -212,6 +213,9 @@ def prompt(row):
     else:
         lines.append(f"Edit only {files}. Do not change product files. Take the candidate revision from "
                      f"artifacts/{key}/build.json when the stage needs one.")
+    if stage == "build" and regression(path_for(Path(row["path"]) / "artifacts", key)) is not None:
+        lines.append("This is a bug fix. Write a test that reproduces it, see it fail, then run python3 -m sdlc lock-test "
+                     f"{key} PATH --failure TEXT before touching the code. Never edit a locked test.")
     if stage == "test":
         lines.append("If a check fails or a criterion has no test, set passed to false, record the run and explain why.")
     if stage == "review":
@@ -260,7 +264,7 @@ def execute(command, cwd, log, minutes):
     return f"exited with {code}" if code else ""
 
 
-def inspect(row, before, meta, scope, raised):
+def inspect(row, before, meta, scope, raised, locked):
     """Return the reason an agent's edits cannot be accepted, or nothing."""
     path, key, stage = Path(row["path"]), row["id"], row["task"]
     if git(path, "symbolic-ref", "--quiet", "HEAD", ok=(0, 1)).strip() != f"refs/heads/{PREFIX}{key}":
@@ -283,6 +287,12 @@ def inspect(row, before, meta, scope, raised):
         return "The agent removed or reworded a question instead of waiting for its answer"
     if (set(raised["declared"]) ^ set(now["declared"])) - {stage}:
         return "The agent declared a stage it was not working on"
+    kept = regression(path_for(path / "artifacts", key))
+    if locked is not None and (kept is None or kept["unlocked"] != locked["unlocked"]
+                               or not locked["tests"].items() <= kept["tests"].items()):
+        return "The agent released a locked test"
+    if branches.broken_locks(path, key):
+        return f"The agent edited a locked test: {brief(branches.broken_locks(path, key))}"
     if stage == "design":
         now = load(path_for(path / "artifacts", key) / "change.json")
         if {k: v for k, v in now.items() if k != "risks"} != {k: v for k, v in meta.items() if k != "risks"}:
@@ -312,13 +322,14 @@ def dispatch(repo, cfg, base, row, command):
     before = commit_id(path, "HEAD")
     meta = load(path_for(path / "artifacts", key) / "change.json")
     raised = clarifications(path_for(path / "artifacts", key))
+    locked = regression(path_for(path / "artifacts", key))
     logs = store(repo) / "logs"
     logs.mkdir(exist_ok=True)
     log = logs / f"{key}-{stage}-{datetime.now(timezone.utc):%Y%m%dT%H%M%S%f}.log"
     row["log"] = str(log)
     values = {"{prompt}": prompt(row), "{role}": role, "{id}": key, "{stage}": stage, "{python}": sys.executable}
     failure = execute([values.get(part, part) for part in command], path, log, cfg["timeout_minutes"])
-    problem = inspect(row, before, meta, row["scope"], raised)
+    problem = inspect(row, before, meta, row["scope"], raised, locked)
     if problem:
         return dict(blocked=f"{problem}. Nothing from this run was committed by the factory. Log: {log}")
     loose = {n for n in dirty(path) if is_product(n)}
@@ -356,7 +367,7 @@ def one_pass(repo, cfg, base, command, say=print):
     new = intake(repo, cfg, base, rows)
     for item in new:
         branches.start(repo, item["id"], item["author"], item["title"], item["risks"], item["source"],
-                       base, item.get("depends_on", []))
+                       base, item.get("depends_on", []), item.get("fix", False))
         say(f"{item['id']}: opened from the backlog")
     if new:
         rows = triage(repo, cfg, base, branches.survey(repo, base), state)

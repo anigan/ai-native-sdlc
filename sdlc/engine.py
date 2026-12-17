@@ -61,7 +61,7 @@ def save_new(path, data):
         f.write("\n")
 
 
-def init(root, key, author, title, risks, source):
+def init(root, key, author, title, risks, source, fix=False):
     path = path_for(root, key)
     meta = dict(id=key, author=author, title=title, risks=risks, source=source)
     validate_meta(meta, key)
@@ -80,6 +80,8 @@ def init(root, key, author, title, risks, source):
     }.items():
         save_new(path / (name + ".json"), record)
     save_new(path / "clarifications.json", dict(declared=[], items=[]))
+    if fix:
+        save_new(path / "regression.json", dict(tests={}, failure="", unlocked=[]))
     return path
 
 
@@ -281,6 +283,20 @@ def answer(root, key, number, by, text=None, confirmed=False, reference="", repl
         (path / "build.json").write_text(json.dumps(dict(build, revision=""), indent=2) + "\n", encoding="utf-8")
 
 
+def regression(path):
+    """Read the locked failing tests of a bug fix. Other changes have no such file."""
+    file = path / "regression.json"
+    if not file.exists() and not file.is_symlink():
+        return None
+    data = load(file)
+    require(isinstance(data, dict) and set(data) == {"tests", "failure", "unlocked"}
+            and isinstance(data["tests"], dict) and isinstance(data["unlocked"], list)
+            and isinstance(data["failure"], str)
+            and all(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", str(v)) for v in data["tests"].values()),
+            "Malformed regression.json")
+    return data
+
+
 def digest(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
@@ -304,6 +320,14 @@ def evaluate(root, key):
                     return dict(result, status="clarify", questions=waiting, missing=[],
                                 reason="A person must answer " + ", ".join(i["id"] for i in waiting))
             docs[name] = document(path, name)
+            if stage in ("intent", "build"):
+                locked = regression(path)
+                if locked is not None and stage == "intent":
+                    evidence["fix"] = True  # Dropping the file later reopens every approval.
+                elif locked is not None:
+                    require(locked["tests"] and meaningful(locked["failure"]),
+                            "Reproduce the bug in a test, then lock it: sdlc lock-test ID PATH --failure TEXT")
+                    evidence["regression"] = locked
             if stage in CLARIFY:
                 evidence["clarified-" + stage] = settle(path, stage, docs[name], raised)
             if stage == "design":

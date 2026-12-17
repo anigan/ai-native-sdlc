@@ -2,11 +2,11 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|MultiEdit|Write|NotebookEdit|apply_patch|create|edit",
+        "matcher": "Edit|MultiEdit|Write|NotebookEdit|apply_patch|create|edit|Bash|bash|powershell",
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/hooks/require_plan.py\"; if [ -f \"$f\" ]; then python3 \"$f\"; fi"
+            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/hooks/guard.py\"; if [ -f \"$f\" ]; then python3 \"$f\"; fi"
           }
         ]
       }
