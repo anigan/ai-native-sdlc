@@ -6,7 +6,8 @@ from pathlib import Path
 import sys
 import tempfile
 
-from .engine import (ARTIFACTS, POLICY, ROOT, STAGES, evaluate, init,
+from . import branches, factory
+from .engine import (ARTIFACTS, CLARIFY, POLICY, ROOT, STAGES, answer, ask, declare, evaluate, init,
                      path_for, record_decision, require, signal)
 
 
@@ -16,21 +17,27 @@ def dashboard(root):
     for folder in sorted(root.iterdir()) if root.exists() else []:
         if not folder.is_dir():
             continue
-        state = evaluate(root, folder.name)
+        try:
+            state = evaluate(root, folder.name)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            # One malformed change must not hide the others.
+            state = dict(id=folder.name, title="", elevated=False, completed=[], missing=[], stage="invalid",
+                         status="invalid", questions=[], agent=None, skill=None, revision=None, reason=str(exc))
         rows.append(state)
     return dict(changes=len(rows), elevated=sum(r["elevated"] for r in rows),
                 by_stage=dict(Counter(r["stage"] for r in rows)),
-                pending_approvals=sum(len(r["missing"]) for r in rows), items=rows)
+                pending_approvals=sum(len(r["missing"]) for r in rows),
+                open_questions=sum(len(r["questions"]) for r in rows), items=rows)
 
 
 def report(data):
     print("# SDLC overview\n")
     print(f"{data['changes']} changes | {data['elevated']} elevated | "
-          f"{data['pending_approvals']} outstanding decisions\n")
+          f"{data['pending_approvals']} outstanding decisions | {data['open_questions']} open questions\n")
     print("| Change | Next stage | Owner | Status | Decisions |")
     print("| --- | --- | --- | --- | --- |")
     for row in data["items"]:
-        roles = ", ".join(row["missing"]) or "-"
+        roles = ", ".join(row["missing"] or [q["id"] for q in row["questions"]]) or "-"
         print(f"| {row['id']} | {row['stage']} | {row['agent'] or '-'} | {row['status']} | {roles} |")
 
 
@@ -53,6 +60,23 @@ def parse():
     decision.add_argument("stage", choices=STAGES)
     for field in ("role", "by", "reference", "digest"):
         decision.add_argument("--" + field, required=True)
+    query = actions.add_parser("ask", help="Raise a question or assumption for a person to settle")
+    query.add_argument("id")
+    query.add_argument("--stage", choices=CLARIFY, required=True, help="Earliest stage the answer could change")
+    query.add_argument("--kind", choices=["question", "assumption"], required=True)
+    query.add_argument("--text", required=True)
+    reply = actions.add_parser("answer", help="Record a person's answer. Agents must not run this")
+    reply.add_argument("id")
+    reply.add_argument("number", help="Clarification such as Q-1")
+    reply.add_argument("--by", required=True)
+    reply.add_argument("--reference", default="")
+    reply.add_argument("--replace", action="store_true")
+    choice = reply.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--text")
+    choice.add_argument("--confirm", action="store_true", help="Accept an assumption as written")
+    done = actions.add_parser("declare", help="State that every question and assumption at a stage is recorded")
+    done.add_argument("id")
+    done.add_argument("stage", choices=CLARIFY)
     board = actions.add_parser("dashboard", help="Summarize current work")
     board.add_argument("--markdown", action="store_true")
     watch = actions.add_parser("signal", help="Classify an observed rate and optionally draft a follow-up")
@@ -62,7 +86,10 @@ def parse():
     watch.add_argument("--source")
     watch.add_argument("--author")
     watch.add_argument("--risk", action="append", choices=["routine", *POLICY["sensitive"]])
-    actions.add_parser("demo", help="Walk a synthetic change in a temporary directory")
+    actions.add_parser("demo", help="Walk a synthetic change in a temporary directory").add_argument(
+        "--factory", action="store_true", help="Run three synthetic features in parallel instead")
+    branches.add_parser(actions)
+    factory.add_parser(actions)
     ingest = actions.add_parser("import-event", help="Convert a saved event to a draft change")
     ingest.add_argument("kind", choices=["github", "ado", "azure-monitor", "mcp"])
     ingest.add_argument("file", type=Path)
@@ -75,8 +102,15 @@ def parse():
 def main():
     args = parse()
     root = ARTIFACTS
+    if args.cmd == "feature":
+        return branches.run(args)
+    if args.cmd == "factory":
+        return factory.run(args)
     if args.cmd == "demo":
-        from .demo import walk
+        if args.factory:
+            from .factory_demo import walk
+        else:
+            from .demo import walk
         with tempfile.TemporaryDirectory() as tmp:
             for row in walk(Path(tmp)):
                 print(row)
@@ -89,6 +123,12 @@ def main():
         init(root, args.id, args.author, title, args.risk, source)
     elif args.cmd == "record":
         record_decision(root, args.id, args.stage, args.role, args.by, args.reference, args.digest)
+    elif args.cmd == "ask":
+        ask(root, args.id, args.stage, args.kind, args.text)
+    elif args.cmd == "answer":
+        answer(root, args.id, args.number, args.by, args.text, args.confirm, args.reference, args.replace)
+    elif args.cmd == "declare":
+        declare(root, args.id, args.stage)
     elif args.cmd == "dashboard":
         data = dashboard(root)
         if args.markdown:
@@ -115,7 +155,7 @@ def main():
     result = evaluate(root, args.id)
     print(json.dumps(result, indent=2))
     if args.cmd == "check":
-        require(args.through in result["completed"], f"Gate incomplete at {result['stage']}")
+        require(args.through in result["completed"], f"Gate incomplete at {result['stage']}: {result['reason']}")
         if STAGES.index(args.through) >= STAGES.index("build") or args.revision:
             require(args.revision and args.revision == result["revision"], "Candidate revision mismatch")
         if STAGES.index(args.through) >= STAGES.index("release") or args.environment:

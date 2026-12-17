@@ -1,0 +1,22 @@
+{
+  "name": "ai-native-sdlc",
+  "description": "Evidence-gated software delivery: agents draft each stage, people clear every question and decision.",
+  "author": {
+    "name": "Anirudh Gandhi"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/anigan/ai-native-sdlc",
+  "repository": "https://github.com/anigan/ai-native-sdlc",
+  "skills": "./.agents/skills/",
+  "agents": [
+    "./.claude/agents/sdlc-orchestrator.md",
+    "./.claude/agents/sdlc-product-manager.md",
+    "./.claude/agents/sdlc-architect.md",
+    "./.claude/agents/sdlc-developer.md",
+    "./.claude/agents/sdlc-quality-engineer.md",
+    "./.claude/agents/sdlc-security-reviewer.md",
+    "./.claude/agents/sdlc-code-reviewer.md",
+    "./.claude/agents/sdlc-release-manager.md",
+    "./.claude/agents/sdlc-sre.md"
+  ]
+}

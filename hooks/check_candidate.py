@@ -22,14 +22,34 @@ def verify_tree(root, revision):
     git(root, "diff", "--quiet", "--no-ext-diff", revision, "HEAD", "--", ".", ":(exclude)artifacts/**")
 
 
+def verify_shared(root, revision, landed, base):
+    """Parallel work: allow other changes that landed, and nothing else, next to the candidate."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from sdlc import branches
+    if Path(git(root, "rev-parse", "--show-toplevel")).resolve() != root.resolve():
+        raise ValueError("Run from the Git root")
+    if git(root, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("The checkout must be clean, including evidence")
+    if landed:
+        branches.verify_landed(root, revision)
+    else:
+        branches.verify_integration(root, revision, branches.commit_id(root, base), "HEAD")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("id")
     p.add_argument("--revision", required=True)
     p.add_argument("--through", choices=["build", "test", "review", "release", "observe"], default="review")
     p.add_argument("--environment")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--base", help="On a feature branch, allow work merged in from this base")
+    mode.add_argument("--landed", action="store_true", help="On the base branch, verify the landing commit")
     args = p.parse_args()
-    verify_tree(Path.cwd(), args.revision)
+    if args.landed or args.base:
+        verify_shared(Path.cwd(), args.revision, args.landed, args.base)
+    else:
+        verify_tree(Path.cwd(), args.revision)
     command = [sys.executable, "-m", "sdlc", "check", args.id,
                "--through", args.through, "--revision", args.revision]
     if args.environment:
@@ -41,6 +61,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (ValueError, subprocess.CalledProcessError) as exc:
-        print(f"Candidate verification failed. Check history, clean state and source drift. {exc}",
+        detail = (getattr(exc, "stderr", "") or "").strip() or exc
+        print(f"Candidate verification failed. Check history, clean state and source drift. {detail}",
               file=sys.stderr)
         sys.exit(2)

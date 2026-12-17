@@ -1,6 +1,8 @@
 name: Verify SDLC
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  merge_group:
   push:
     branches: [main]
   workflow_dispatch:
@@ -10,10 +12,15 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request replaces its older run. Runs on main all finish.
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Select Git object format from the event revision
         id: format
@@ -28,14 +35,40 @@ jobs:
           GIT_DEFAULT_HASH: ${{ steps.format.outputs.hash }}
         with:
           ref: ${{ github.ref }}
+          # Full history. Candidate checks need it, and main may already be ahead of this event.
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify the event revision before running project code
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        run: |
+          git checkout --quiet --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Check generated adapters
         run: python3 tools/render.py --check
       - name: Run workflow and policy tests
         run: python3 -m unittest discover -s tests -v
       - name: Exercise the complete demo
         run: python3 -m sdlc demo
+      - name: Exercise parallel features and the factory
+        run: python3 -m sdlc demo --factory
+      - name: Check that the branch may land
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          git worktree add --quiet --detach "$RUNNER_TEMP/head" "$HEAD_SHA"
+          git worktree add --quiet --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          # Judge the branch with the validator and gate policy already on the base branch.
+          validator="$RUNNER_TEMP/base"
+          if [ ! -f "$validator/sdlc/branches.py" ]; then
+            echo "::notice::The base branch has no branch check yet. Using the one in this pull request."
+            validator="$RUNNER_TEMP/head"
+          fi
+          flags=()
+          if [ "$DRAFT" = true ]; then flags+=(--draft); fi
+          cd "$validator"
+          python3 -m sdlc feature gate "$HEAD_REF" --repo "$RUNNER_TEMP/head" --base "$BASE_SHA" "${flags[@]}"
       - name: Summarize change evidence
         run: python3 -m sdlc dashboard --markdown >> "$GITHUB_STEP_SUMMARY"

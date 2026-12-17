@@ -1,0 +1,16 @@
+{
+  "name": "ai-native-sdlc",
+  "owner": {
+    "name": "Anirudh Gandhi"
+  },
+  "metadata": {
+    "description": "Evidence-gated software delivery: agents draft each stage, people clear every question and decision."
+  },
+  "plugins": [
+    {
+      "name": "ai-native-sdlc",
+      "source": "./",
+      "description": "Evidence-gated software delivery: agents draft each stage, people clear every question and decision."
+    }
+  ]
+}
