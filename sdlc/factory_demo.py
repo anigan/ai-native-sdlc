@@ -6,7 +6,7 @@ import sys
 from . import branches, factory
 from .branches import commit, commit_id, git
 from .demo import CONTENT
-from .engine import ROOT, record_decision
+from .engine import CLARIFY, ROOT, answer, ask, clarifications, declare, record_decision
 
 ITEMS = [dict(id="DEMO-1", title="Filter delivery events", author="author", source="fixture/issue/1", risks=["identity"]),
          dict(id="DEMO-2", title="Export delivery events", author="author", source="fixture/issue/2", risks=["routine"]),
@@ -20,6 +20,9 @@ AGENT = [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); fro
 def agent(folder, key, stage):
     """Stand in for an assistant: fill one stage and stop."""
     own = folder / "artifacts" / key
+    if key == "DEMO-2" and stage == "intent" and not clarifications(own)["items"]:
+        ask(folder / "artifacts", key, stage, "assumption", "Exports contain metadata only, never payload bodies")
+        return
     names = {"intent": ["intent.md"], "design": ["spec.md", "threat-model.md"], "plan": ["plan.md"],
              "build": ["build.md"], "test": ["tests.md"], "review": ["review.md"]}[stage]
     for name in names:
@@ -27,7 +30,12 @@ def agent(folder, key, stage):
         text = file.read_text(encoding="utf-8")
         for content in CONTENT[name]:
             text = text.replace("[TODO]", content, 1)
+        for item in clarifications(own)["items"]:
+            if item["stage"] == stage:
+                text += f"\nSettled by {item['id']}.\n"
         file.write_text(text, encoding="utf-8")
+    if stage in CLARIFY:
+        declare(folder / "artifacts", key, stage)
 
     def update(name, **values):
         file = own / (name + ".json")
@@ -70,6 +78,10 @@ def decide(repo):
     """Play the human reviewers of the fixture. A real factory has no such step."""
     made = 0
     for row in branches.survey(repo, commit_id(repo, "main")):
+        if row["status"] == "clarify":
+            for item in row["questions"]:
+                answer(Path(row["path"]) / "artifacts", row["id"], item["id"], "demo-owner", confirmed=True)
+                made += 1
         if row["status"] == "awaiting" and not row["landed"] and row["stage"] != "release":
             role = row["missing"][0]
             record_decision(Path(row["path"]) / "artifacts", row["id"], row["stage"], role, "demo-" + role,

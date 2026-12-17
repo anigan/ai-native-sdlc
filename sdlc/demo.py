@@ -1,7 +1,7 @@
 """Fictional test data kept outside real changes."""
 import json
 
-from .engine import evaluate, init, record_decision
+from .engine import CLARIFY, evaluate, init, record_decision
 
 KEY = "DEMO-1"
 REV = "abcdef1234" * 4
@@ -58,6 +58,7 @@ def fixture(root, routine=False):
         "observe": dict(deployment="fixture/43", metric="error-rate", value=0.002)
     }.items():
         (path / (name + ".json")).write_text(json.dumps(dict(data, revision=REV)), encoding="utf-8")
+    (path / "clarifications.json").write_text(json.dumps(dict(declared=list(CLARIFY), items=[])), encoding="utf-8")
     return path
 
 

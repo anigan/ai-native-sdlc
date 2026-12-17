@@ -23,6 +23,12 @@ For elevated work complete threat-model.md before review. At plan, specify the e
 python -m sdlc check PAY-42 --through plan
 ```
 
+## Settle questions and assumptions
+
+A change in status clarify lists open items. The requester or another person who knows the answer replies with `python -m sdlc answer ID Q-1 --by HANDLE --text "..."`, or `--confirm` to accept an assumption as written. Use `--replace` to change an answer. Agents may run ask and declare, never answer. The tool refuses the sdlc role names, but like every receipt here an answer is not authenticated.
+
+Before a gate opens, the drafter runs `python -m sdlc declare ID STAGE` to state that nothing is left to ask. Every answer must be cited by its Q number in that stage's document. Answering after the build clears the build revision, because the answer may change the code.
+
 ## Link decisions
 
 When status is awaiting, the output lists the outstanding roles and a digest. An authorized human reviews the exact evidence, makes the decision in the authoritative system and links that decision. Provide the digest that was reviewed. Never have an agent impersonate a reviewer.

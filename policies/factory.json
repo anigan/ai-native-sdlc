@@ -12,9 +12,16 @@
   "runners": {
     "claude": [
       "claude", "-p", "{prompt}", "--agent", "{role}", "--permission-mode", "acceptEdits",
-      "--allowedTools", "Bash(python3 -m sdlc status *),Bash(python3 -m sdlc check *),Bash(python3 -m unittest *)"
+      "--allowedTools", "Bash(python3 -m sdlc status *),Bash(python3 -m sdlc ask *),Bash(python3 -m sdlc declare *),Bash(python3 -m sdlc check *),Bash(python3 -m unittest *)"
     ],
-    "codex": ["codex", "exec", "--sandbox", "workspace-write", "{prompt}"]
+    "codex": ["codex", "exec", "--sandbox", "workspace-write", "{prompt}"],
+    "copilot": [
+      "copilot", "-p", "{prompt}", "--agent", "{role}", "--no-ask-user", "--allow-tool=write",
+      "--allow-tool=shell(python3 -m sdlc status:*)", "--allow-tool=shell(python3 -m sdlc ask:*)",
+      "--allow-tool=shell(python3 -m sdlc declare:*)", "--allow-tool=shell(python3 -m sdlc check:*)",
+      "--allow-tool=shell(python3 -m unittest:*)", "--deny-tool=shell(python3 -m sdlc answer:*)",
+      "--deny-tool=shell(python3 -m sdlc record:*)"
+    ]
   },
   "verify": [
     ["{python}", "-m", "unittest", "discover", "-s", "tests"]

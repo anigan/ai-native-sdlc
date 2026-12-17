@@ -18,7 +18,7 @@ import tempfile
 
 from . import branches
 from .branches import GATE_FILES, PREFIX, Stale, brief, changed, commit_id, covers, dirty, git, is_product
-from .engine import FLOW, ROOT, STAGES, evaluate, load, path_for, require, validate_meta, validate_scope
+from .engine import FLOW, ROOT, STAGES, CLARIFY, clarifications, evaluate, load, path_for, require, validate_meta, validate_scope
 
 # Files each stage may write inside artifacts/ID. Everything else there is off limits to agents.
 WRITES = {"intent": {"intent.md"}, "design": {"spec.md", "threat-model.md", "change.json"},
@@ -26,6 +26,8 @@ WRITES = {"intent": {"intent.md"}, "design": {"spec.md", "threat-model.md", "cha
           "test": {"tests.md", "test.json"}, "review": {"review.md", "review.json"},
           "release": {"release.md", "release.json"}, "observe": {"observation.md", "observe.json"}}
 RUNNING = set()
+for _files in WRITES.values():
+    _files.add("clarifications.json")  # Any agent may ask. None may answer.
 COUNTS = ("max_active", "max_agents", "max_awaiting", "max_attempts", "max_rework", "timeout_minutes")
 
 
@@ -149,6 +151,8 @@ def triage(repo, cfg, base, rows, state):
                 set_action("refresh", str(exc))
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 set_action("hold", str(exc))
+        elif row["status"] == "clarify":
+            set_action("answer", "; ".join(f"{q['id']} ({q['kind']}): {q['text']}" for q in row["questions"]))
         elif row["status"] == "awaiting":
             set_action("decide", ", ".join(row["missing"]))
         elif row["stage"] not in cfg["stages"]:
@@ -177,7 +181,7 @@ def intake(repo, cfg, base, rows):
     started = {r["id"] for r in rows}
     active = sum(not r["landed"] for r in rows)
     room = cfg["max_active"] - active
-    if sum(r["action"] in ("decide", "land") for r in rows) >= cfg["max_awaiting"]:
+    if sum(r["action"] in ("answer", "decide", "land") for r in rows) >= cfg["max_awaiting"]:
         return []
     chosen = []
     for item in read_backlog(repo, cfg):
@@ -215,7 +219,14 @@ def prompt(row):
     if stage == "plan":
         lines.append("List every product file or directory the build needs in scope.json, as narrowly as you can. "
                      "Changes with overlapping paths cannot be built at the same time.")
-    lines.append("Keep [TODO] wherever a person has to decide. Never write a decision record, commit, push, "
+    lines.append("Never guess. For anything the source or an earlier answer does not settle, run python3 -m sdlc ask "
+                 f"{key} --stage STAGE --kind question --text TEXT, with --kind assumption for anything you would "
+                 "otherwise assume. STAGE is the earliest of intent, design or plan the answer could change. Then stop. "
+                 "A person will answer before you continue.")
+    if stage in CLARIFY:
+        lines.append(f"Read the files in artifacts/{key}/answers and cite each settled Q number where its answer is used. "
+                     f"Run python3 -m sdlc declare {key} {stage} only when nothing is left to ask.")
+    lines.append("Never write an answer or a decision record, commit, push, "
                  "switch branch or touch another change. Stop when this stage is drafted.")
     return "\n".join(lines)
 
@@ -249,7 +260,7 @@ def execute(command, cwd, log, minutes):
     return f"exited with {code}" if code else ""
 
 
-def inspect(row, before, meta, scope):
+def inspect(row, before, meta, scope, raised):
     """Return the reason an agent's edits cannot be accepted, or nothing."""
     path, key, stage = Path(row["path"]), row["id"], row["task"]
     if git(path, "symbolic-ref", "--quiet", "HEAD", ok=(0, 1)).strip() != f"refs/heads/{PREFIX}{key}":
@@ -267,6 +278,11 @@ def inspect(row, before, meta, scope):
     outside = {n for n in files if n in GATE_FILES or not covers(scope, n)}
     if outside:
         return f"The agent edited files outside the approved scope: {brief(outside)}"
+    now = clarifications(path_for(path / "artifacts", key))
+    if now["items"][:len(raised["items"])] != raised["items"]:
+        return "The agent removed or reworded a question instead of waiting for its answer"
+    if (set(raised["declared"]) ^ set(now["declared"])) - {stage}:
+        return "The agent declared a stage it was not working on"
     if stage == "design":
         now = load(path_for(path / "artifacts", key) / "change.json")
         if {k: v for k, v in now.items() if k != "risks"} != {k: v for k, v in meta.items() if k != "risks"}:
@@ -295,13 +311,14 @@ def dispatch(repo, cfg, base, row, command):
         branches.sync(repo, key, base)  # Build on what has landed, including dependencies.
     before = commit_id(path, "HEAD")
     meta = load(path_for(path / "artifacts", key) / "change.json")
+    raised = clarifications(path_for(path / "artifacts", key))
     logs = store(repo) / "logs"
     logs.mkdir(exist_ok=True)
     log = logs / f"{key}-{stage}-{datetime.now(timezone.utc):%Y%m%dT%H%M%S%f}.log"
     row["log"] = str(log)
     values = {"{prompt}": prompt(row), "{role}": role, "{id}": key, "{stage}": stage, "{python}": sys.executable}
     failure = execute([values.get(part, part) for part in command], path, log, cfg["timeout_minutes"])
-    problem = inspect(row, before, meta, row["scope"])
+    problem = inspect(row, before, meta, row["scope"], raised)
     if problem:
         return dict(blocked=f"{problem}. Nothing from this run was committed by the factory. Log: {log}")
     loose = {n for n in dirty(path) if is_product(n)}
@@ -309,13 +326,14 @@ def dispatch(repo, cfg, base, row, command):
         if loose:
             return dict(blocked=f"Agent {failure} and left product edits uncommitted. Log: {log}")
         return dict(failure=f"Agent {failure}. Log: {log}")
+    asked = len(clarifications(path_for(path / "artifacts", key))["items"]) > len(raised["items"])
     if stage == "build":
         if loose:
             branches.commit(path, f"{key}: implement\n\nSdlc-Agent: {role}", *loose)
         head = commit_id(path, "HEAD")
         revision = record_of(row, "build").get("revision")
         fresh = branches.product(path, before, head)
-        if fresh or (not revision and branches.product(path, branches.merge_base(path, base, head), head)):
+        if not asked and (fresh or not revision and branches.product(path, branches.merge_base(path, base, head), head)):
             stamp(path, key, revision=head, implementer=role)
     if stage == "review":
         stamp(path, key, reviewer=role)
@@ -393,7 +411,8 @@ def one_pass(repo, cfg, base, command, say=print):
             if note.get("blocked"):
                 say(f"{row['id']}: blocked. {note['blocked']}")
             else:
-                say(f"{row['id']}: {row['task']} " + (outcome.get("failure") or f"drafted, now {after['stage']} {after['status']}"))
+                result = "made no progress, will retry" if stuck else f"drafted, now {after['stage']} {after['status']}"
+                say(f"{row['id']}: {row['task']} {outcome.get('failure') or result}")
     finally:
         # Reached early on Ctrl-C. Agents run in their own process groups, so end them here.
         pool.shutdown(wait=False, cancel_futures=True)
@@ -406,7 +425,7 @@ def one_pass(repo, cfg, base, command, say=print):
 
 def overview(repo, cfg, base):
     rows = triage(repo, cfg, base, branches.survey(repo, base), read_state(repo))
-    keys = ("id", "stage", "action", "detail", "missing", "digest", "path", "overlaps")
+    keys = ("id", "stage", "action", "detail", "missing", "questions", "digest", "path", "overlaps")
     return dict(enabled=cfg["enabled"], totals=dict(Counter(r["action"] for r in rows)),
                 opening=[i["id"] for i in intake(repo, cfg, base, rows)],
                 items=[{k: r[k] for k in keys if k in r} for r in rows])

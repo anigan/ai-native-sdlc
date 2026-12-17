@@ -27,6 +27,10 @@ def load(path):
 FLOW = load(ROOT / "policies/workflow.json")
 POLICY = load(ROOT / "policies/gates.json")
 STAGES = list(FLOW)
+# Questions and assumptions are settled here, so nothing is built on a guess.
+CLARIFY = ("intent", "design", "plan")
+LOOSE = re.compile(r"\b(?:we|I) (?:assume|presume)\b|\bassum(?:e|ed|ing|es) that\b|\bassumptions?:|\bpresumably\b"
+                   r"|\bto be (?:confirmed|decided|determined|clarified)\b|\bTBC\b|\bopen questions?:", re.I)
 
 
 def require(condition, message):
@@ -75,6 +79,7 @@ def init(root, key, author, title, risks, source):
                     "value": None, "follow_up": ""}
     }.items():
         save_new(path / (name + ".json"), record)
+    save_new(path / "clarifications.json", dict(declared=[], items=[]))
     return path
 
 
@@ -178,6 +183,104 @@ def check_evidence(stage, record, evidence, docs, meta):
             return follow
 
 
+def clarifications(path):
+    """Read what agents raised. Every item is a question or an assumption for a person to settle."""
+    file = path / "clarifications.json"
+    require(file.is_file(), "Missing clarifications.json. Every question and assumption must be recorded")
+    data = load(file)
+    require(isinstance(data, dict) and set(data) == {"declared", "items"} and isinstance(data["items"], list)
+            and isinstance(data["declared"], list) and set(data["declared"]) <= set(CLARIFY),
+            "clarifications.json needs exactly declared stages and items")
+    for number, item in enumerate(data["items"], 1):
+        require(isinstance(item, dict) and set(item) == {"id", "stage", "kind", "text"}
+                and item["id"] == f"Q-{number}" and item["stage"] in CLARIFY
+                and item["kind"] in ("question", "assumption") and isinstance(item["text"], str)
+                and len(item["text"].strip()) >= 3, f"Malformed clarification {number}")
+    return data
+
+
+def answer_file(path, item):
+    # Bound to the wording, so rewriting a question discards its answer.
+    require(not (path / "answers").is_symlink(), "Linked answers directory")
+    return path / "answers" / f"{item['id']}-{digest(item)}.json"
+
+
+def find_answer(path, item):
+    file = answer_file(path, item)
+    if not file.exists() and not file.is_symlink():
+        return None
+    found = load(file)
+    require(isinstance(found, dict) and found.get("id") == item["id"] and found.get("digest") == digest(item),
+            f"Invalid answer for {item['id']}")
+    human(found.get("by"))
+    require((item["kind"] == "assumption" and found.get("confirmed") is True) or meaningful(found.get("text")),
+            f"Answer {item['id']} in full")
+    return found
+
+
+def human(value):
+    who = actor(value)
+    require(not who.startswith("sdlc-"), "A person must answer. Agent roles cannot clear a question or assumption")
+    return who
+
+
+def settle(path, stage, body, data):
+    """Return settled items for a stage, or explain what the draft still owes."""
+    items = [i for i in data["items"] if i["stage"] == stage]
+    require(stage in data["declared"],
+            f"Declare that every question and assumption at {stage} is recorded: sdlc declare ID {stage}")
+    for item in items:
+        require(re.search(rf"\b{item['id']}\b", body), f"Reflect the answer to {item['id']} in the {stage} document")
+    for line in body.splitlines():
+        match = LOOSE.search(line)
+        require(not match or re.search(r"\bQ-[1-9]\d*\b", line),
+                f"Record '{match and match.group(0)}' as a clarification and cite its Q number on that line")
+    return [dict(item, answer=find_answer(path, item)) for item in items]
+
+
+def ask(root, key, stage, kind, text):
+    path = path_for(root, key)
+    data = clarifications(path)
+    item = dict(id=f"Q-{len(data['items']) + 1}", stage=stage, kind=kind, text=text.strip())
+    data["items"].append(item)
+    save_clarifications(path, data)
+    return item["id"]
+
+
+def declare(root, key, stage):
+    path = path_for(root, key)
+    data = clarifications(path)
+    if stage not in data["declared"]:
+        data["declared"].append(stage)
+        save_clarifications(path, data)
+
+
+def save_clarifications(path, data):
+    text = json.dumps(data, indent=2, allow_nan=False) + "\n"
+    (path / "clarifications.json").write_text(text, encoding="utf-8", newline="\n")
+    clarifications(path)
+
+
+def answer(root, key, number, by, text=None, confirmed=False, reference="", replace=False):
+    """Store a person's answer. Changing one reopens every approval that relied on it."""
+    path = path_for(root, key)
+    item = next((i for i in clarifications(path)["items"] if i["id"] == number), None)
+    require(item, f"No clarification {number}")
+    human(by)
+    require(not confirmed or item["kind"] == "assumption", "Only an assumption can be confirmed. Answer the question")
+    require(confirmed or meaningful(text), "Give a complete answer")
+    file = answer_file(path, item)
+    require(replace or not file.exists(), f"{number} is already answered. Use --replace to change it")
+    file.parent.mkdir(exist_ok=True)
+    file.unlink(missing_ok=True)
+    save_new(file, dict(id=number, by=by, confirmed=confirmed, text=text or "", reference=reference,
+                        digest=digest(item)))
+    build = load(path / "build.json")
+    if build.get("revision"):
+        # An answer that arrives after the build may change it, so the build has to be redone.
+        (path / "build.json").write_text(json.dumps(dict(build, revision=""), indent=2) + "\n", encoding="utf-8")
+
+
 def digest(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
@@ -189,12 +292,20 @@ def evaluate(root, key):
     elevated = meta["risks"] != ["routine"]
     docs, evidence, decisions = {}, {}, []
     result = dict(id=key, title=meta["title"], elevated=elevated, completed=[], missing=[],
-                  status="draft", reason="", revision=None)
+                  status="draft", reason="", revision=None, questions=[])
     for stage, item in FLOW.items():
         result.update(stage=stage, agent=item["agent"], skill=item["skill"])
         try:
             name = item["file"]
+            if stage in CLARIFY:
+                raised = clarifications(path)
+                waiting = [i for i in raised["items"] if i["stage"] == stage and not find_answer(path, i)]
+                if waiting:
+                    return dict(result, status="clarify", questions=waiting, missing=[],
+                                reason="A person must answer " + ", ".join(i["id"] for i in waiting))
             docs[name] = document(path, name)
+            if stage in CLARIFY:
+                evidence["clarified-" + stage] = settle(path, stage, docs[name], raised)
             if stage == "design":
                 criteria(docs[name])
                 if elevated:

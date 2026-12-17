@@ -54,6 +54,8 @@ class Branches(unittest.TestCase):
             for part in parts:
                 text = text.replace("[TODO]", part, 1)
             (own / name).write_text(text, encoding="utf-8")
+        (own / "clarifications.json").write_text(
+            json.dumps(dict(declared=["intent", "design", "plan"], items=[])), encoding="utf-8")
         for name, data in dict(build=dict(implementer="dev"), review=dict(reviewer="dana", open_blockers=0),
                                test=dict(passed=True, run="fixture/41",
                                          acceptance={"AC-1": "test_a", "AC-2": "test_b"})).items():

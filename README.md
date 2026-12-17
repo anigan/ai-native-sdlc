@@ -1,6 +1,6 @@
 # AI-native SDLC
 
-Take a software change from a request to a reviewed release candidate, then turn operational findings into the next change. Nine agent profiles share eleven skills across Codex, Claude Code and GitHub Copilot. A Python CLI tells the agent what is missing, which role owns the next step and when a human decision is due.
+Take a software change from a request to a reviewed release candidate, then turn operational findings into the next change. Nine agent profiles share twelve skills across Codex, Claude Code and GitHub Copilot. A Python CLI tells the agent what is missing, which role owns the next step and when a human decision is due.
 
 **Try it offline.** Python 3.11+ and Git are enough. No model, credentials or third-party Python packages are required for the demo.
 
@@ -13,6 +13,18 @@ python -m sdlc demo
 The demo runs a fictional tenant-scoped delivery filter through eight checkpoints in a temporary folder. It then changes the specification and proves that the prior design approval no longer counts. The final line should read `Edited specification | returned to design for fresh review`.
 
 Add `--factory` to watch three features move through separate branches at the same time, including one that waits for another to land.
+
+## Install the skills and agents
+
+| Client | Install |
+| --- | --- |
+| Claude Code | `/plugin marketplace add anigan/ai-native-sdlc` then `/plugin install ai-native-sdlc@ai-native-sdlc` |
+| Codex | `codex plugin marketplace add anigan/ai-native-sdlc` then `codex plugin add ai-native-sdlc@ai-native-sdlc` |
+| GitHub Copilot CLI | `copilot plugin marketplace add anigan/ai-native-sdlc` then `copilot plugin install ai-native-sdlc@ai-native-sdlc` |
+
+Then open your project and ask for **sdlc-setup**. It previews and adds the command line tool, policies and profiles the skills rely on. To do that without a plugin, see [add to an existing project](#add-to-an-existing-project).
+
+The Codex plugin carries the skills only. Its agent profiles arrive with sdlc-setup. Codex also asks you to trust the plugin's hook before it runs. Use `/hooks` to review it.
 
 ## Start a change
 
@@ -64,6 +76,24 @@ flowchart TD
 | Observe | SRE | Actual deployment, signal and follow-up |
 
 The orchestrator reads the first incomplete checkpoint. A changed input invalidates its prior decisions and dependent decisions. Use the [operator guide](docs/operations.md) for the exact evidence formats and the [control checklist](policies/controls.md) to adapt policy.
+
+## Nothing is built on a guess
+
+Agents must raise every open question and every assumption. Work on that change stops until a person settles each one.
+
+```sh
+python -m sdlc ask PAY-42 --stage intent --kind assumption --text "Only support staff need this"
+python -m sdlc answer PAY-42 Q-1 --by casey --text "Support staff and tenant admins"
+python -m sdlc answer PAY-42 Q-2 --by casey --confirm
+```
+
+- Intent, design and plan cannot be approved while one of their questions is open, and the build cannot start before the plan is approved.
+- The document has to cite the answer, so the approver sees it was used. Changing an answer reopens the approvals that relied on it.
+- A question raised during the build closes the plan gate again and the build is redone after the answer.
+- Phrases such as "we assume that" or "to be confirmed" are refused unless the line cites a settled question.
+- The plugin's hook refuses product edits before the plan gate in all three clients. The pull request check refuses them even without the plugin.
+
+No tool can detect an assumption that an agent never mentions. Approvers should still look for one.
 
 ## Work on several features at once
 
@@ -121,10 +151,12 @@ python tools/install.py ../my-project
 python tools/install.py ../my-project --apply
 ```
 
-The installer skips identical files and checks for conflicts before copying. If instructions or policies already exist, merge those deliberately in a separate working copy. It leaves CI workflows, secrets, evidence, local settings and Git history alone. Review the diff and run the verification commands in the target project. Restart the client if needed.
+Add `--client claude`, `--client codex` or `--client copilot` to install profiles for some assistants only. If the project already has AGENTS.md, CLAUDE.md or Copilot instructions, add `--append-instructions` to put these rules in a marked section below the existing text.
+
+The installer skips identical files and checks for conflicts before copying. Resolve any other conflict by hand in a separate working copy. It leaves CI workflows, secrets, evidence, local settings and Git history alone. Review the diff and run the verification commands in the target project. Restart the client if needed.
 
 ## Maintain the framework
 
-Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json), [gate policy](policies/gates.json) and [factory limits](policies/factory.json) at their sources. Changing routing or gate policy reopens the approvals of every change in flight, so do it on its own branch. Run `python tools/render.py` after changing roles or skills. It regenerates all three sets of profiles and the Claude skill copies. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
+Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json), [gate policy](policies/gates.json) and [factory limits](policies/factory.json) at their sources. Changing routing or gate policy reopens the approvals of every change in flight, so do it on its own branch. Run `python tools/render.py` after changing roles or skills. It regenerates all three sets of profiles, the Claude skill copies and the plugin manifests. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
 
 This implementation adapts the six-stage approach in Anthropic's [The AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook). The checkpoint schema, CLI, thresholds and examples are project choices.

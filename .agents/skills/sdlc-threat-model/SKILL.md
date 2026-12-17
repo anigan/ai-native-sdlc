@@ -3,7 +3,7 @@ name: sdlc-threat-model
 description: "Assess trust boundaries, data sovereignty, privilege or AI tool use for a proposed change."
 ---
 
-Use repository-root commands. Replace ID with the change ID. Work in artifacts/ID/ for evidence.
+Use repository-root commands. Replace ID with the change ID. Work in artifacts/ID/ for evidence. If the project has no sdlc/ folder, stop and use sdlc-setup first.
 
 1. Read change.json, spec.md, data handling rules and policies/controls.md. Identify assets, callers, tenant and region boundaries, storage, logs, backups and third parties.
 2. In threat-model.md pair each credible failure with an affected asset, preventive control, owner and reproducible defensive check. Include authorization failure and safe logging. For agents treat retrieved text as data, scope tools, separate credentials and require confirmation for side effects.

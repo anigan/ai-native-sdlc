@@ -236,6 +236,9 @@ def check(repo, key, base, draft=False, through="review"):
     require(not touched & GATE_FILES, "Change gate policy on its own branch. It reopens every change in flight")
     root = repo / "artifacts"
     state = evaluate(root, key)
+    early = {name for name in touched if is_product(name)}
+    require(not early or "plan" in state["completed"],
+            f"Building started before the plan gate. {state['stage']}: {state['reason']}. Files: {brief(early)}")
     if draft:
         return state
     require(not dirty(repo), "The checkout must be clean, including evidence")
@@ -264,7 +267,7 @@ def gate(repo, branch, base, draft=False):
 
 def blank(key, path=""):
     return dict(id=key, path=str(path), stage="invalid", status="invalid", agent=None, skill=None,
-                missing=[], completed=[], reason="", elevated=False, scope=[], depends_on=[],
+                missing=[], questions=[], completed=[], reason="", elevated=False, scope=[], depends_on=[],
                 files=[], dirty=[], behind=0, landed=False, overlaps={})
 
 
@@ -357,7 +360,7 @@ def run(args):
         print("| --- | --- | --- | --- | --- | --- |")
         for r in rows:
             status = "landed" if r["landed"] else r["status"]
-            print(f"| {r['id']} | {r['stage']} | {status} | {', '.join(r['missing']) or '-'} | "
+            print(f"| {r['id']} | {r['stage']} | {status} | {', '.join(r['missing'] or [q['id'] for q in r['questions']]) or '-'} | "
                   f"{r['behind']} | {', '.join(r['overlaps']) or '-'} |")
     elif args.verb == "start":
         require_framework(repo, base)

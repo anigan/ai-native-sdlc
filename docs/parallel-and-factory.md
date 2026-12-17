@@ -26,7 +26,7 @@ Run them as `python -m sdlc feature ...`. Commit the framework to main before th
 ### What the branch check requires
 
 1. The branch edits no evidence except its own, and neither gates.json nor workflow.json.
-2. Evidence is complete through review.
+2. Evidence is complete through review. Even a draft may not contain product changes before its plan gate passes.
 3. Every product file comes either from the reviewed candidate or from the base. An edit slipped into a merge commit is refused.
 4. No file in the candidate has also changed on the base. Otherwise sync and record a new candidate.
 5. The candidate stays inside scope.json, and its prerequisites have landed.
@@ -81,6 +81,7 @@ flowchart LR
 | Action | Meaning |
 | --- | --- |
 | dispatch | An agent takes the next stage on the next run |
+| answer | A person settles the listed questions and assumptions with `answer` in that worktree |
 | decide | A person reviews the evidence and runs `record` in that worktree |
 | wait | A prerequisite has not landed, or another change holds the same files |
 | land | Ready for its pull request to be merged |
@@ -106,7 +107,7 @@ Scale by raising max_active and max_agents slowly. Reviewer time is usually the 
 
 ### What the factory checks after every run
 
-An agent may write only its stage's files. Only the developer may edit product files, and only inside the approved scope. Writing a decision, touching another change, lowering the risk, rewriting history or leaving the branch blocks the change and keeps the work for inspection. The factory commits accepted work itself and fills in the commit and the agent that ran.
+An agent may write only its stage's files. Only the developer may edit product files, and only inside the approved scope. Writing a decision, touching another change, answering or dropping a question, lowering the risk, rewriting history or leaving the branch blocks the change and keeps the work for inspection. The factory commits accepted work itself and fills in the commit and the agent that ran.
 
 These checks catch mistakes. They are not a sandbox. An agent runs with your user account, shares the repository's .git folder and could reach anything you can. `factory train` also executes the code on ready branches. For unattended use, run the factory in a container or VM with no production credentials and no push access, and keep the runner's tool permissions narrow. An agent review is advice. The code-owner decision is still the gate.
 
@@ -114,4 +115,6 @@ Logs and run state are under .git/sdlc-factory and are never committed. Logs can
 
 ### Runners
 
-A runner is a list of arguments, run without a shell. `{prompt}`, `{role}`, `{id}`, `{stage}` and `{python}` are replaced when they are a whole argument. The supplied Claude Code runner may edit files and run status, check and unittest. Add your own build and test commands to its allowed tools, and leave `sdlc record` out.
+A runner is a list of arguments, run without a shell. `{prompt}`, `{role}`, `{id}`, `{stage}` and `{python}` are replaced when they are a whole argument. Runners for Claude Code, Codex and GitHub Copilot CLI are supplied. The Claude Code and Copilot runners may edit files and run status, check, ask, declare and unittest. Add your own build and test commands to their allowed tools, and leave `sdlc answer` and `sdlc record` out. Codex limits writes to the workspace but does not limit commands by name. Choose one for a single run with `--runner NAME`.
+
+Codex skips the plan hook until you trust it. The factory checks every run itself, so it does not depend on the hook.

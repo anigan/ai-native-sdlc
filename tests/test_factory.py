@@ -38,7 +38,7 @@ class Factory(unittest.TestCase):
             if row and row["action"] == action:
                 return row
             self.step(agent)
-            if self.items()[key]["action"] == "decide" and action != "decide":
+            if self.items()[key]["action"] in ("decide", "answer") and action != self.items()[key]["action"]:
                 decide(self.repo)
         self.fail(f"{key} never reached {action}: {self.items()[key]}")
 
@@ -86,6 +86,41 @@ class Factory(unittest.TestCase):
         lower = ("p = own / 'change.json'; d = json.loads(p.read_text()); d['risks'] = ['routine']; "
                  "stage == 'design' and p.write_text(json.dumps(d))")
         self.assertIn("lowered the risk", self.until("blocked", "DEMO-1", self.agent_then(lower))["detail"])
+
+    def test_questions_stop_the_line(self):
+        self.make()
+        self.step()
+        row = self.items()["DEMO-2"]
+        self.assertEqual(row["action"], "answer")
+        self.assertIn("Q-1 (assumption): Exports contain metadata only", row["detail"])
+        self.assertEqual(self.step()[0], 0)
+
+    def test_agent_cannot_answer_or_drop_a_question(self):
+        cases = {"own answer": "(own / 'answers').mkdir(); (own / 'answers/Q-1-x.json').write_text('{}')",
+                 "dropped": "stage == 'design' and (own / 'clarifications.json').write_text("
+                            "json.dumps(dict(declared=['intent', 'design'], items=[])))"}
+        for n, (name, code) in enumerate(cases.items()):
+            with self.subTest(name):
+                self.root = self.root / str(n)
+                self.make()
+                self.assertRegex(self.until("blocked", agent=self.agent_then(code))["detail"],
+                                 "does not own|removed or reworded")
+
+    def test_question_during_build_reopens_the_plan(self):
+        self.make()
+        code = ("from sdlc.engine import ask; stage == 'build' and len(json.loads((own / 'clarifications.json')"
+                ".read_text())['items']) == 1 and ask(Path('artifacts'), key, 'plan', 'question', 'Keep the old format?')")
+        agent = self.agent_then(code)
+        agent[2] = f"import sys; sys.path.insert(0, {str(factory.ROOT)!r}); " + agent[2]
+        for _ in range(12):
+            self.step(agent)
+            row = self.items()["DEMO-2"]
+            if "Q-2" in row["detail"]:
+                break
+            decide(self.repo)
+        self.assertEqual((row["stage"], row["action"]), ("plan", "answer"))
+        own = Path(row["path"]) / "artifacts/DEMO-2"
+        self.assertEqual(load(own / "build.json")["revision"], "")
 
     def test_scope_is_enforced_during_build(self):
         self.make()
