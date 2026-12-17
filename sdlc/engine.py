@@ -35,8 +35,12 @@ def require(condition, message):
 
 
 def meaningful(value):
-    return (isinstance(value, str) and len(value.strip()) >= 3 and
-            not re.search(r"\b(TODO|TBD|FIXME|UNKNOWN)\b|\{\{", value, re.I))
+    """Reject placeholders without rejecting prose such as 'Unknown outcomes return 400'."""
+    if not isinstance(value, str) or len(value.strip()) < 3:
+        return False
+    if re.search(r"\b(?:TODO|UNKNOWN|(?i:TBD|FIXME))\b|(?i:\[todo\])|\{\{", value):
+        return False
+    return not re.search(r"(?im)^[\W_]*(?:todo|unknown)[\W_]*$", value)
 
 
 def path_for(root, key):
@@ -115,10 +119,30 @@ def document(path, name):
 
 
 def criteria(spec):
-    ids = re.findall(r"(?m)^- (AC-[1-9]\d*)\s*:\s*([^\n]+)$", spec)
+    ids = re.findall(r"(?m)^- (AC-[1-9]\d*)[ \t]*:[ \t]*([^\n]+)$", spec)
+    listed = re.findall(r"(?mi)^[ \t]*[-*+][ \t]+\W{0,3}AC-?\d+\W{0,3}:", spec)
+    require(len(listed) == len(ids), "Write every criterion as a flush-left '- AC-1: behaviour' line")
     require(ids and all(meaningful(text) for _, text in ids) and
             len(ids) == len(set(k for k, _ in ids)), "Define unique '- AC-1: behaviour' lines in spec.md")
     return {k for k, _ in ids}
+
+
+def validate_scope(scope, key):
+    """Files or directories a change may edit, and changes that must land first."""
+    require(isinstance(scope, dict) and set(scope) == {"paths", "depends_on"},
+            "scope.json needs exactly paths and depends_on")
+    paths, depends = scope["paths"], scope["depends_on"]
+    require(isinstance(paths, list) and paths, "List the planned files or directories in scope.json paths")
+    for item in paths:
+        require(isinstance(item, str) and re.fullmatch(r"[^\\*?\x00-\x1f]+", item)
+                and not any(part in ("", ".", "..") for part in item.removesuffix("/").split("/")),
+                "Use repository-relative files, or directories ending in /, in scope.json")
+        require(item.split("/")[0].casefold() not in ("artifacts", ".git"), "Scope covers product files only")
+    require(isinstance(depends, list) and all(isinstance(d, str) for d in depends) and key not in depends,
+            "depends_on lists other change IDs")
+    for item in depends:
+        path_for(Path("."), item)
+    return scope
 
 
 def check_evidence(stage, record, evidence, docs, meta):
@@ -175,6 +199,11 @@ def evaluate(root, key):
                 criteria(docs[name])
                 if elevated:
                     docs["threat-model.md"] = document(path, "threat-model.md")
+            if stage == "plan":
+                # Optional, so receipts recorded before scope.json existed stay valid.
+                scope = path / "scope.json"
+                if scope.exists() or scope.is_symlink():
+                    evidence["scope"] = validate_scope(load(scope), key)
             if stage in ("build", "test", "review", "release", "observe"):
                 record = load(path / (stage + ".json"))
                 follow = check_evidence(stage, record, evidence, docs, meta)

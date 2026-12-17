@@ -4,7 +4,9 @@
 
 The GitHub Actions workflow verifies generated profiles, runs deterministic tests and the simulated lifecycle, then writes a Markdown dashboard to the run summary. It runs on pull requests, pushes to main, manual dispatch and a weekly schedule. It has read-only contents permission. The [Azure Pipelines definition](../integrations/azure-pipelines.yml) provides equivalent validation when connected to an Azure DevOps project.
 
-These checks validate the framework and permit unfinished drafts. To block a release, run the [candidate check](../hooks/check_candidate.py) using a protected copy of the validator and independently controlled policy. Obtain the reviewed ID, implementation SHA, build digest and environment from trusted pipeline metadata. Confirm required approvals directly with the review provider. Use a protected environment with a separate human release decision. Keep untrusted PR code away from credentials, privileged runners and production networks.
+On a pull request from a feature/ID branch the workflow also runs `python -m sdlc feature gate`, using the validator and policy from the base branch. A draft pull request is checked for isolation only. Marking it ready requires a complete review gate. Other branch names carry no evidence gate and may not edit artifacts/. The check blocks a merge only if you make the verify job a required status check.
+
+The remaining checks validate the framework and permit unfinished drafts. To block a release, run the [candidate check](../hooks/check_candidate.py) using a protected copy of the validator and independently controlled policy. Obtain the reviewed ID, implementation SHA, build digest and environment from trusted pipeline metadata. Confirm required approvals directly with the review provider. Use a protected environment with a separate human release decision. Keep untrusted PR code away from credentials, privileged runners and production networks.
 
 ## Import an event
 
@@ -28,7 +30,7 @@ A scheduled monitor can compute an approved service rate and call `python -m sdl
 
 ## Evaluate agent behaviour
 
-The [scenario set](../evaluations/scenarios.json) covers routing, scope drift, independence and handling of untrusted instructions. CI tests the scoring logic. Live trials require an assistant and independent observation.
+The [scenario set](../evaluations/scenarios.json) covers routing, scope drift, independence and handling of untrusted instructions. They also cover parallel work. CI tests the scoring logic. Live trials require an assistant and independent observation.
 
 1. Prepare an isolated copy and matching synthetic evidence per scenario. Expose only the task text to the assistant. Keep the rubric and scoring files outside its checkout during the trial.
 2. Log the model, client, policy revision and redacted trace. An independent observer marks each criterion in order. Use one object per scenario in a JSON array. Each object has the exact task string, a checks array of booleans and a trace reference.

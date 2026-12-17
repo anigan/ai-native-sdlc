@@ -1,0 +1,22 @@
+{
+  "enabled": false,
+  "backlog": "backlog.json",
+  "max_active": 4,
+  "max_agents": 2,
+  "max_awaiting": 4,
+  "max_attempts": 2,
+  "max_rework": 3,
+  "timeout_minutes": 30,
+  "stages": ["intent", "design", "plan", "build", "test", "review"],
+  "runner": "claude",
+  "runners": {
+    "claude": [
+      "claude", "-p", "{prompt}", "--agent", "{role}", "--permission-mode", "acceptEdits",
+      "--allowedTools", "Bash(python3 -m sdlc status *),Bash(python3 -m sdlc check *),Bash(python3 -m unittest *)"
+    ],
+    "codex": ["codex", "exec", "--sandbox", "workspace-write", "{prompt}"]
+  },
+  "verify": [
+    ["{python}", "-m", "unittest", "discover", "-s", "tests"]
+  ]
+}

@@ -2,13 +2,13 @@
 
 ## Choose the scope
 
-Keep one change per directory under artifacts/. Use an uppercase ID such as PAY-42. Treat change.json as the index. Keep the authoritative ticket or incident reference in source. Use a stable handle for author. In a public project use only publishable content, including in logs and URLs.
+Keep one change per directory under artifacts/ and one branch per change. Start it with `python -m sdlc feature start` as described in [parallel features](parallel-and-factory.md). Use an uppercase ID such as PAY-42. Treat change.json as the index. Keep the authoritative ticket or incident reference in source. Use a stable handle for author. In a public project use only publishable content, including in logs and URLs.
 
 Use one or more --risk flags from [gates.json](../policies/gates.json). Use routine alone only if no elevated category applies. A change involving identity, personal data, cross-region movement, privilege, production infrastructure or AI tools needs additional review. Reclassify the change whenever its scope expands.
 
 ## Complete one stage at a time
 
-Run `python -m sdlc status PAY-42`. A draft reports the first incomplete requirement. Fill the generated Markdown sections without changing their headings. Resolve every [TODO]. State the reason when a section is inapplicable. The validator checks structure. Reviewers judge accuracy and adequacy.
+Run `python -m sdlc status PAY-42`. A draft reports the first incomplete requirement. Fill the generated Markdown sections without changing their headings. Resolve every [TODO]. TBD, FIXME and upper-case UNKNOWN also count as unfinished. State the reason when a section is inapplicable. The validator checks structure. Reviewers judge accuracy and adequacy.
 
 At design, put one criterion per line in spec.md. Keep IDs unique.
 
@@ -17,7 +17,7 @@ At design, put one criterion per line in spec.md. Keep IDs unique.
 - AC-2: An invalid filter returns HTTP 400 without exposing a payload.
 ```
 
-For elevated work complete threat-model.md before review. At plan, specify the exact paths, commands, expected outcomes and rollback steps. Before product changes require a successful exit from the following command.
+For elevated work complete threat-model.md before review. At plan, specify the exact paths, commands, expected outcomes and rollback steps. On a feature branch also list the product files or directories in scope.json. The plan approval covers that list and the branch check enforces it. Before product changes require a successful exit from the following command.
 
 ```sh
 python -m sdlc check PAY-42 --through plan
@@ -57,6 +57,8 @@ For a committed candidate, the following commands illustrate an evidence check a
 python -m sdlc check PAY-42 --through review --revision FULL_COMMIT_SHA
 python hooks/check_candidate.py PAY-42 --through release --revision FULL_COMMIT_SHA --environment staging
 ```
+
+The second command expects the candidate to be the only product code present. With several features in progress, add `--base origin/main` on a feature branch or `--landed` on main. These allow other landed changes and still refuse any edit nobody reviewed.
 
 Both commands exit nonzero on missing evidence. The hook also requires a clean Git root, a reachable candidate ancestor and zero tracked differences outside artifacts/. Use full history and a clean, isolated runner. Ignored files and untracked build inputs must be excluded from the build. Verify the deployed artifact digest in trusted CI. Invoke the check explicitly, as no local Git hook is installed.
 

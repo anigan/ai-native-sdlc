@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 
+from . import branches, factory
 from .engine import (ARTIFACTS, POLICY, ROOT, STAGES, evaluate, init,
                      path_for, record_decision, require, signal)
 
@@ -16,7 +17,12 @@ def dashboard(root):
     for folder in sorted(root.iterdir()) if root.exists() else []:
         if not folder.is_dir():
             continue
-        state = evaluate(root, folder.name)
+        try:
+            state = evaluate(root, folder.name)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            # One malformed change must not hide the others.
+            state = dict(id=folder.name, title="", elevated=False, completed=[], missing=[], stage="invalid",
+                         status="invalid", agent=None, skill=None, revision=None, reason=str(exc))
         rows.append(state)
     return dict(changes=len(rows), elevated=sum(r["elevated"] for r in rows),
                 by_stage=dict(Counter(r["stage"] for r in rows)),
@@ -62,7 +68,10 @@ def parse():
     watch.add_argument("--source")
     watch.add_argument("--author")
     watch.add_argument("--risk", action="append", choices=["routine", *POLICY["sensitive"]])
-    actions.add_parser("demo", help="Walk a synthetic change in a temporary directory")
+    actions.add_parser("demo", help="Walk a synthetic change in a temporary directory").add_argument(
+        "--factory", action="store_true", help="Run three synthetic features in parallel instead")
+    branches.add_parser(actions)
+    factory.add_parser(actions)
     ingest = actions.add_parser("import-event", help="Convert a saved event to a draft change")
     ingest.add_argument("kind", choices=["github", "ado", "azure-monitor", "mcp"])
     ingest.add_argument("file", type=Path)
@@ -75,8 +84,15 @@ def parse():
 def main():
     args = parse()
     root = ARTIFACTS
+    if args.cmd == "feature":
+        return branches.run(args)
+    if args.cmd == "factory":
+        return factory.run(args)
     if args.cmd == "demo":
-        from .demo import walk
+        if args.factory:
+            from .factory_demo import walk
+        else:
+            from .demo import walk
         with tempfile.TemporaryDirectory() as tmp:
             for row in walk(Path(tmp)):
                 print(row)

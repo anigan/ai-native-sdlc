@@ -11,6 +11,8 @@ class Install(unittest.TestCase):
             root = Path(folder)
             expected = install(root)
             self.assertIn("AGENTS.md", expected)
+            for name in ("sdlc/.gitignore", "sdlc/branches.py", "policies/factory.json", "tests/test_factory.py"):
+                self.assertIn(name, expected)
             self.assertFalse(list(root.iterdir()))
             self.assertNotIn(".github/workflows/verify.yml", expected)
             self.assertEqual(install(root, True), expected)

@@ -4,8 +4,9 @@ from pathlib import Path
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMON = ["AGENTS.md", "REVIEW.md", "sdlc", "templates", "policies", "hooks/check_candidate.py",
-          ".agents/skills", "tools/render.py", "tools/score.py", "evaluations", "tests/test_candidate.py",
+COMMON = ["AGENTS.md", "REVIEW.md", "sdlc", "sdlc/.gitignore", "templates", "policies", "hooks/check_candidate.py",
+          ".agents/skills", "tools/render.py", "tools/score.py", "evaluations", "tests/test_branches.py",
+          "tests/test_candidate.py", "tests/test_factory.py",
           "tests/test_profiles.py", "tests/test_score.py", "tests/test_workflow.py"]
 CLIENTS = [".codex/agents", ".claude/agents", ".claude/skills", "CLAUDE.md",
            ".github/agents", ".github/copilot-instructions.md"]
@@ -62,4 +63,7 @@ if __name__ == "__main__":
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print("\n".join(paths))
+    ignore = args.project / ".gitignore"
+    if not ignore.is_file() or "__pycache__" not in ignore.read_text(encoding="utf-8"):
+        print("Add __pycache__/ to .gitignore. Branch checks need a clean checkout after tests run.")
     print(len(paths), "files copied" if args.apply else "files proposed. Add --apply to copy.")

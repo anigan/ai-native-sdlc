@@ -12,14 +12,19 @@ python -m sdlc demo
 
 The demo runs a fictional tenant-scoped delivery filter through eight checkpoints in a temporary folder. It then changes the specification and proves that the prior design approval no longer counts. The final line should read `Edited specification | returned to design for fresh review`.
 
+Add `--factory` to watch three features move through separate branches at the same time, including one that waits for another to land.
+
 ## Start a change
 
 Use this repository as a starting point, or [copy the framework into a project](#add-to-an-existing-project). Start your assistant in the repository root. Use synthetic examples in public repositories.
 
 ```sh
-python -m sdlc init PAY-42 --title "Filter delivery events by outcome" --author sam --source demo/issue/83 --risk identity
+python -m sdlc feature start PAY-42 --title "Filter delivery events by outcome" --author sam --source demo/issue/83 --risk identity
+cd ../ai-native-sdlc-worktrees/PAY-42
 python -m sdlc status PAY-42
 ```
+
+This creates branch `feature/PAY-42` in its own worktree, so you can start the next feature right away without disturbing this one.
 
 Give the assistant this task.
 
@@ -31,7 +36,7 @@ Give the assistant this task.
 | Claude Code | Run /sdlc-orchestrate with a change ID | [.claude/agents](.claude/agents) |
 | GitHub Copilot | Select sdlc-orchestrator in a client with custom agents | [.github/agents](.github/agents) |
 
-Client support and permissions vary. If delegated roles are unavailable, the primary session can read the [routing skill](.agents/skills/sdlc-orchestrate/SKILL.md) and run procedures directly. Independent review still requires a different reviewer. The CLI never calls a model.
+Client support and permissions vary. If delegated roles are unavailable, the primary session can read the [routing skill](.agents/skills/sdlc-orchestrate/SKILL.md) and run procedures directly. Independent review still requires a different reviewer. The CLI calls a model only if you enable the [factory](#scale-to-a-software-factory).
 
 ## How a change moves
 
@@ -60,6 +65,40 @@ flowchart TD
 
 The orchestrator reads the first incomplete checkpoint. A changed input invalidates its prior decisions and dependent decisions. Use the [operator guide](docs/operations.md) for the exact evidence formats and the [control checklist](policies/controls.md) to adapt policy.
 
+## Work on several features at once
+
+Every change has its own branch, worktree and evidence folder. Open one assistant session per worktree.
+
+```mermaid
+flowchart LR
+    M1[main] --> A[feature/PAY-42] -->|Review gate and branch check| PR1[Pull request]
+    M1 --> B[feature/PAY-43] -->|Review gate and branch check| PR2[Pull request]
+    PR1 -->|Merge commit| M2[main]
+    PR2 -->|Merge commit| M2
+```
+
+```sh
+python -m sdlc feature list --markdown
+python -m sdlc feature sync PAY-42
+python -m sdlc feature check PAY-42
+```
+
+`list` shows each feature's next step and any files two features both want. `sync` brings in what has landed on main. `check` decides whether the branch may land, and CI runs the same check on its pull request.
+
+When another feature lands first, your approvals survive as long as it touched none of your files. If it did, the check asks for a new candidate with fresh tests and review. Land with a **merge commit**. Squash and rebase merges discard the reviewed commit, and the release check will then refuse the change. See [parallel features](docs/parallel-and-factory.md).
+
+## Scale to a software factory
+
+The factory is optional and off by default. It opens changes from a backlog, sends each one to the right agent, sends failed work back to the developer, rehearses landing the finished features together and stops wherever a person has to decide.
+
+```sh
+python -m sdlc factory status --markdown
+python -m sdlc factory run --passes 10
+python -m sdlc factory train
+```
+
+Turn it on by setting `enabled` to true in [factory.json](policies/factory.json) after choosing a runner and limits. It never records a decision, pushes, merges to main or deploys. Read [the factory guide](docs/parallel-and-factory.md#run-the-factory) first.
+
 **Trust boundary.** Decision files are local receipts. They do not authenticate approvers. Enforce real identity, required reviews and environment protection in a separately administered system. This project cannot grant production access or deploy software.
 
 ## Operate and evaluate
@@ -71,7 +110,7 @@ python tools/render.py --check
 python -m unittest discover -s tests -v
 ```
 
-The dashboard shows current stage, elevated changes and outstanding decisions. JSON output is the default. [Integration instructions](docs/integrations.md) cover GitHub Actions, Azure Pipelines, event imports, monitoring, MCP and scoring live agent trials.
+The dashboard covers the changes on the current branch and shows current stage, elevated changes and outstanding decisions. JSON output is the default. [Integration instructions](docs/integrations.md) cover GitHub Actions, Azure Pipelines, event imports, monitoring, MCP and scoring live agent trials.
 
 ## Add to an existing project
 
@@ -86,6 +125,6 @@ The installer skips identical files and checks for conflicts before copying. If 
 
 ## Maintain the framework
 
-Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json) and [gate policy](policies/gates.json) at their sources. Run `python tools/render.py` after changing roles or skills. It regenerates all three sets of profiles and the Claude skill copies. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
+Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json), [gate policy](policies/gates.json) and [factory limits](policies/factory.json) at their sources. Changing routing or gate policy reopens the approvals of every change in flight, so do it on its own branch. Run `python tools/render.py` after changing roles or skills. It regenerates all three sets of profiles and the Claude skill copies. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
 
 This implementation adapts the six-stage approach in Anthropic's [The AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook). The checkpoint schema, CLI, thresholds and examples are project choices.
