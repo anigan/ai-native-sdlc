@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 import re
 
+from . import attest
+
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = ROOT / "artifacts"
 
@@ -27,6 +29,9 @@ def load(path):
 FLOW = load(ROOT / "policies/workflow.json")
 POLICY = load(ROOT / "policies/gates.json")
 STAGES = list(FLOW)
+ATTEST = attest.validate(load(ROOT / "policies/attestation.json")) \
+    if (ROOT / "policies/attestation.json").exists() else attest.OFF
+VERIFIER = None  # Tests and the demo may inject an attest.Verifier
 # Questions and assumptions are settled here, so nothing is built on a guess.
 CLARIFY = ("intent", "design", "plan")
 LOOSE = re.compile(r"\b(?:we|I) (?:assume|presume)\b|\bassum(?:e|ed|ing|es) that\b|\bassumptions?:|\bpresumably\b"
@@ -345,6 +350,7 @@ def evaluate(root, key):
                         and meaningful(decision.get("reference")), "Invalid decision record")
                 who = actor(decision.get("by"))
                 require(who not in excluded, "Approval must be independent for each role")
+                attested(key, stage, role, decision["by"], decision["reference"], stamp)
                 excluded.add(who)
                 decisions.append(decision)
             if result["missing"]:
@@ -357,6 +363,12 @@ def evaluate(root, key):
     return dict(result, stage="complete", status="complete", agent=None, skill=None)
 
 
+def attested(key, stage, role, by, reference, digest_):
+    """When attestation is on, an external system must confirm the receipt. Otherwise do nothing."""
+    attest.check(ATTEST, dict(change=key, stage=stage, role=role, by=by, reference=reference, digest=digest_),
+                 VERIFIER)
+
+
 def record_decision(root, key, stage, role, by, reference, expected):
     state = evaluate(root, key)
     require(state["status"] == "awaiting" and stage == state["stage"] and role in state["missing"],
@@ -364,6 +376,7 @@ def record_decision(root, key, stage, role, by, reference, expected):
     require(expected == state["digest"], "Stale digest. Review the current evidence again.")
     require(actor(by) not in state["excluded"], "Choose an independent approver")
     require(meaningful(reference), "Supply an external approval reference")
+    attested(key, stage, role, by, reference, expected)
     directory = path_for(root, key) / "decisions"
     directory.mkdir(exist_ok=True)
     save_new(directory / f"{stage}-{role}-{expected}.json",

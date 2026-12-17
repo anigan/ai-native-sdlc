@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "verifier": "github",
+  "ttl_hours": 72,
+  "repo": "OWNER/REPO",
+  "role_members": {},
+  "codeowner_roles": ["code-owner"],
+  "revoked": []
+}

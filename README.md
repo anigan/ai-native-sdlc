@@ -129,7 +129,7 @@ python -m sdlc factory train
 
 Turn it on by setting `enabled` to true in [factory.json](policies/factory.json) after choosing a runner and limits. It never records a decision, pushes, merges to main or deploys. Read [the factory guide](docs/parallel-and-factory.md#run-the-factory) first.
 
-**Trust boundary.** Decision files are local receipts. They do not authenticate approvers. Enforce real identity, required reviews and environment protection in a separately administered system. This project cannot grant production access or deploy software.
+**Trust boundary.** By default, decision files are local receipts. They do not authenticate approvers. Turn on [attestation](docs/operations.md#bind-approvals-to-identity) to accept a receipt only when GitHub (or another verifier) confirms the same digest, role and actor, and still does. Factory agents run in a rootless container by default with an environment allowlist, no host credentials and a read-only .git mirror. The `host` runner is an explicit opt-in. Still enforce required reviews and environment protection in a separately administered system. This project cannot grant production access or deploy software.
 
 ## Operate and evaluate
 

@@ -7,6 +7,15 @@
   "max_attempts": 2,
   "max_rework": 3,
   "timeout_minutes": 30,
+  "isolation": "container",
+  "sandbox": {
+    "image": "sdlc-agent:latest",
+    "engine": "auto",
+    "network": "none",
+    "env_allow": [],
+    "memory": "4g",
+    "pids": 512
+  },
   "stages": ["intent", "design", "plan", "build", "test", "review"],
   "runner": "claude",
   "runners": {

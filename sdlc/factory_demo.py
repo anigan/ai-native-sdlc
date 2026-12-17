@@ -71,7 +71,7 @@ def new_repo(folder, items=ITEMS):
 
 
 def options(**values):
-    return dict(factory.settings(), enabled=True, verify=[[sys.executable, "-c", "pass"]], **values)
+    return dict(factory.settings(), enabled=True, isolation="host", verify=[[sys.executable, "-c", "pass"]], **values)
 
 
 def decide(repo):

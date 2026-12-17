@@ -41,7 +41,22 @@ Replace the example identity, reference and digest. Record only an actual accept
 
 Routine gates require product at intent and design, engineering at plan, code-owner at review and release-manager at release. Elevated work adds security at design and review and tech-lead at plan. Actors must be distinct within each gate. The author and, once known, implementer cannot sign their own gates. Stable handles are compared case-insensitively.
 
-Each receipt is bound to the stage, accumulated documents and JSON evidence, prior decisions, change metadata, workflow and gate policy. Old receipts remain in history. Protect policy, validator, templates, agent instructions and receipts with independent ownership. A hash proves consistency only. A contributor with write access can fabricate a local receipt. Validate live approval state, authority, scope, expiry and revocation separately.
+Each receipt is bound to the stage, accumulated documents and JSON evidence, prior decisions, change metadata, workflow and gate policy. Old receipts remain in history. Protect policy, validator, templates, agent instructions and receipts with independent ownership. A hash proves consistency only. A contributor with write access can fabricate a local receipt unless attestation is on.
+
+### Bind approvals to identity
+
+Set `enabled` to true in [attestation.json](../policies/attestation.json) to accept a receipt only when an external system confirms the same digest, role and actor. The check runs at `record` and again on every evaluation, so a revoked or expired approval reopens the gate. With it off, nothing changes.
+
+With `"verifier": "github"`, `--reference` is the URL of an approved pull request review, for example `https://github.com/OWNER/REPO/pull/7#pullrequestreview-99`. The reviewer writes two lines in the review body:
+
+```text
+sdlc-digest: REVIEWED_SHA256
+sdlc-role: code-owner
+```
+
+The reviewer must appear under `role_members` for that role, or in CODEOWNERS for roles listed in `codeowner_roles` (individual logins only, teams are not expanded). The review must be in `repo`, be APPROVED, be younger than `ttl_hours` and not be listed in `revoked`. A dismissed review counts as revoked. Lookups use `gh api`, so run it where `gh` is signed in with read access. Read CODEOWNERS from a protected checkout, because a branch can edit its own copy. Both policy files are gate files and change on a branch of their own.
+
+For tests and demos, `"verifier": "stub"` reads attestations from a local `stub_dir`. It proves nothing and must not be used in production. To add another system, implement `sdlc.attest.Verifier.verify(claim)` and return digest, role, actor, issued_at and revoked.
 
 ## Identify the candidate
 

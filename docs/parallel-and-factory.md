@@ -109,7 +109,27 @@ Scale by raising max_active and max_agents slowly. Reviewer time is usually the 
 
 An agent may write only its stage's files. Only the developer may edit product files, and only inside the approved scope. Writing a decision, touching another change, answering or dropping a question, lowering the risk, rewriting history or leaving the branch blocks the change and keeps the work for inspection. The factory commits accepted work itself and fills in the commit and the agent that ran.
 
-These checks catch mistakes. They are not a sandbox. An agent runs with your user account, shares the repository's .git folder and could reach anything you can. `factory train` also executes the code on ready branches. For unattended use, run the factory in a container or VM with no production credentials and no push access, and keep the runner's tool permissions narrow. An agent review is advice. The code-owner decision is still the gate.
+These checks catch mistakes. They are not a sandbox, so agents run in one (see below). Even then, `factory train` and the `verify` commands execute code from ready branches, so keep them in a sandbox with no production credentials and no push access, and keep the runner's tool permissions narrow. An agent review is advice. The code-owner decision is still the gate.
+
+### Sandboxed workers
+
+`isolation` in factory.json selects where agent commands run. The default is `container`.
+
+| Setting | Effect |
+| --- | --- |
+| isolation | `container` runs each agent in a rootless docker or podman container. `host` runs it as a subprocess of your user |
+| sandbox.image | Prebuilt image containing the agent CLI and python3. Required |
+| sandbox.engine | `auto`, `docker` or `podman` |
+| sandbox.env_allow | Names of host environment variables passed in, such as a model API key. Nothing else is passed |
+| sandbox.network | `none` (default), `allowlist` or `default` |
+| sandbox.network_name, proxy, allow_hosts | For `allowlist`: an internal container network that can reach only an egress proxy, the proxy URL, and the hosts that proxy permits |
+| sandbox.memory, pids | Resource limits |
+
+A container gets the change's worktree read-write and nothing else. Its root filesystem is read-only, all capabilities are dropped, privilege escalation is off and no host home folder, SSH keys, git config or CLI logins are mounted. `.git` is replaced by a read-only mirror of refs, HEAD and the index with no remotes, hooks or credentials, and the shared object store is mounted read-only. The agent can read history but cannot commit or rewrite it. The factory commits on the host after it inspects the work.
+
+The factory does not filter traffic itself. `allowlist` only works when you operate an egress proxy on an internal network, and `allow_hosts` records what that proxy must enforce. Give the model key only through `env_allow`, and prefer a scoped, short-lived key.
+
+Setting `isolation` to `host` is an explicit opt-in. The factory prints a warning, and the agent shares .git and your environment and can reach anything you can. Use it only on a disposable machine. On timeout or Ctrl-C the whole process tree is ended: process groups on POSIX, `taskkill /T /F` on Windows, and `docker|podman kill` for containers. factory.json and attestation.json are gate files, so a feature branch cannot change these limits.
 
 Logs and run state are under .git/sdlc-factory and are never committed. Logs can contain whatever the agent printed, so treat them as private.
 

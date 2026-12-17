@@ -11,12 +11,11 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
-import signal as signals
 import subprocess
 import sys
 import tempfile
 
-from . import branches
+from . import branches, sandbox
 from .branches import GATE_FILES, PREFIX, Stale, brief, changed, commit_id, covers, dirty, git, is_product
 from .engine import FLOW, ROOT, STAGES, CLARIFY, clarifications, evaluate, load, path_for, require, validate_meta, validate_scope
 
@@ -41,6 +40,7 @@ def settings(path=ROOT / "policies/factory.json"):
         require(isinstance(command, list) and command and all(isinstance(x, str) for x in command),
                 "Write each command as a list of arguments")
     require(cfg["runner"] in cfg["runners"], "runner must name an entry in runners")
+    sandbox.validate(cfg)
     return cfg
 
 
@@ -231,32 +231,29 @@ def prompt(row):
     return "\n".join(lines)
 
 
-def stop(child):
+def stop(job):
     """End an agent and anything it left running in the background."""
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        if os.name == "posix":
-            os.killpg(child.pid, signals.SIGKILL)
-        else:
-            child.kill()
+    job.stop()
 
 
-def execute(command, cwd, log, minutes):
-    """Run without a shell and stop the whole process group at the time limit."""
+def execute(command, cwd, log, minutes, runner=None):
+    """Run without a shell and stop the whole process tree at the time limit."""
+    runner = runner or sandbox.HostRunner()
     with log.open("wb") as out:
         try:
-            child = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
-                                     stderr=subprocess.STDOUT, start_new_session=os.name == "posix")
+            job = runner.start(command, cwd, out)
         except OSError as exc:
             return f"could not start {command[0]}: {exc.strerror}"
-        RUNNING.add(child)
+        RUNNING.add(job)
         try:
-            code = child.wait(timeout=minutes * 60)
+            code = job.wait(timeout=minutes * 60)
         except subprocess.TimeoutExpired:
             return f"stopped after {minutes} minutes"
         finally:
-            stop(child)
-            child.wait()
-            RUNNING.discard(child)
+            stop(job)
+            job.wait()
+            job.close()
+            RUNNING.discard(job)
     return f"exited with {code}" if code else ""
 
 
@@ -317,7 +314,8 @@ def dispatch(repo, cfg, base, row, command):
     log = logs / f"{key}-{stage}-{datetime.now(timezone.utc):%Y%m%dT%H%M%S%f}.log"
     row["log"] = str(log)
     values = {"{prompt}": prompt(row), "{role}": role, "{id}": key, "{stage}": stage, "{python}": sys.executable}
-    failure = execute([values.get(part, part) for part in command], path, log, cfg["timeout_minutes"])
+    failure = execute([values.get(part, part) for part in command], path, log, cfg["timeout_minutes"],
+                      sandbox.runner_for(cfg))
     problem = inspect(row, before, meta, row["scope"], raised)
     if problem:
         return dict(blocked=f"{problem}. Nothing from this run was committed by the factory. Log: {log}")
@@ -455,8 +453,10 @@ def train(repo, cfg, base):
                     git(stage, "merge", "--no-ff", "--no-edit", PREFIX + row["id"])
                     for n, command in enumerate(cfg["verify"]):
                         log = store(repo) / f"train-{row['id']}-{n}.log"
-                        problem = execute([sys.executable if c == "{python}" else c for c in command],
-                                          stage, log, cfg["timeout_minutes"])
+                        box = sandbox.runner_for(cfg)
+                        python = "python3" if box.isolation == "container" else sys.executable
+                        problem = execute([python if c == "{python}" else c for c in command],
+                                          stage, log, cfg["timeout_minutes"], box)
                         require(not problem, f"{' '.join(command)} {problem} after merging. Log: {log}")
                     tip = commit_id(stage, "HEAD")
                     done.append(row["id"])
