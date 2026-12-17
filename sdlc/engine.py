@@ -1,0 +1,230 @@
+"""Evaluate a change as a sequence of content-bound evidence records."""
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+ARTIFACTS = ROOT / "artifacts"
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate key: {key}")
+        result[key] = value
+    return result
+
+
+def load(path):
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlink: {path}")
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
+FLOW = load(ROOT / "policies/workflow.json")
+POLICY = load(ROOT / "policies/gates.json")
+STAGES = list(FLOW)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def meaningful(value):
+    return (isinstance(value, str) and len(value.strip()) >= 3 and
+            not re.search(r"\b(TODO|TBD|FIXME|UNKNOWN)\b|\{\{", value, re.I))
+
+
+def path_for(root, key):
+    require(isinstance(key, str) and re.fullmatch(r"[A-Z][A-Z0-9]{0,15}-[1-9][0-9]{0,9}", key),
+            "Use an uppercase change ID such as PAY-42")
+    path = root / key
+    require(not root.is_symlink() and not path.is_symlink(), "Refusing linked artifact directory")
+    return path
+
+
+def save_new(path, data):
+    with path.open("x", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=2, allow_nan=False)
+        f.write("\n")
+
+
+def init(root, key, author, title, risks, source):
+    path = path_for(root, key)
+    meta = dict(id=key, author=author, title=title, risks=risks, source=source)
+    validate_meta(meta, key)
+    path.mkdir(parents=True, exist_ok=False)
+    save_new(path / "change.json", meta)
+    for item in [v["file"] for v in FLOW.values()] + ["threat-model.md"]:
+        template = (ROOT / "templates" / item).read_text(encoding="utf-8")
+        (path / item).write_text(template.replace("{{id}}", key), encoding="utf-8", newline="\n")
+    for name, record in {
+        "build": {"revision": "", "implementer": ""},
+        "test": {"revision": "", "passed": False, "run": "", "acceptance": {}},
+        "review": {"revision": "", "reviewer": "", "open_blockers": None},
+        "release": {"revision": "", "environment": "", "rollback_test": ""},
+        "observe": {"revision": "", "deployment": "", "metric": "error-rate",
+                    "value": None, "follow_up": ""}
+    }.items():
+        save_new(path / (name + ".json"), record)
+    return path
+
+
+def actor(value):
+    require(isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._@+-]{0,127}", value),
+            "Supply a single stable human or service identity")
+    return value.casefold()
+
+
+def validate_meta(meta, key):
+    require(isinstance(meta, dict) and meta.get("id") == key, "Wrong change ID")
+    actor(meta.get("author"))
+    require(meaningful(meta.get("title")) and meaningful(meta.get("source")), "Missing title or source")
+    risks = meta.get("risks")
+    require(isinstance(risks, list) and risks and
+            (risks == ["routine"] or all(r in POLICY["sensitive"] for r in risks)),
+            "Declare routine alone or one or more recognized risks")
+
+
+def signal(metric, value):
+    require(metric in POLICY["signals"], "Unknown signal")
+    require(type(value) in (int, float) and 0 <= value <= 1 and math.isfinite(value),
+            "Signal must be a fraction between 0 and 1")
+    limits = POLICY["signals"][metric]
+    require(0 <= limits["warn"] < limits["incident"] <= 1, "Invalid signal thresholds")
+    return "incident" if value >= limits["incident"] else "warn" if value >= limits["warn"] else "normal"
+
+
+def document(path, name):
+    file = path / name
+    require(not file.is_symlink(), f"Linked document: {name}")
+    body = file.read_text(encoding="utf-8")
+    template = (ROOT / "templates" / name).read_text(encoding="utf-8")
+    parts = re.split(r"(?m)^## ", body)
+    expected = re.findall(r"(?m)^## (.+)$", template)
+    require([p.partition("\n")[0].strip() for p in parts[1:]] == expected,
+            f"Restore template sections in {name}")
+    for section in parts[1:]:
+        title, _, content = section.partition("\n")
+        require(meaningful(content), f"Complete {name} / {title}")
+    return body
+
+
+def criteria(spec):
+    ids = re.findall(r"(?m)^- (AC-[1-9]\d*)\s*:\s*([^\n]+)$", spec)
+    require(ids and all(meaningful(text) for _, text in ids) and
+            len(ids) == len(set(k for k, _ in ids)), "Define unique '- AC-1: behaviour' lines in spec.md")
+    return {k for k, _ in ids}
+
+
+def check_evidence(stage, record, evidence, docs, meta):
+    require(isinstance(record, dict), f"Expected object for {stage}")
+    rev = record.get("revision")
+    require(isinstance(rev, str) and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", rev)
+            and len(set(rev)) > 1, "Use the full Git revision of the implementation")
+    if stage == "build":
+        actor(record.get("implementer"))
+        return
+    require(rev == evidence["build"]["revision"], f"Stale {stage} revision")
+    if stage == "test":
+        require(record.get("passed") is True and meaningful(record.get("run")), "Need a passing test run")
+        mapping = record.get("acceptance")
+        require(isinstance(mapping, dict) and set(mapping) == criteria(docs["spec.md"])
+                and all(meaningful(v) for v in mapping.values()), "Map every acceptance ID to test evidence")
+    elif stage == "review":
+        require(actor(record.get("reviewer")) not in
+                {actor(meta["author"]), actor(evidence["build"]["implementer"])}, "Independent review required")
+        require(type(record.get("open_blockers")) is int and record["open_blockers"] == 0,
+                "Resolve all blocking findings")
+    elif stage == "release":
+        require(meaningful(record.get("environment")) and meaningful(record.get("rollback_test")),
+                "Missing target or rollback rehearsal")
+    elif stage == "observe":
+        require(meaningful(record.get("deployment")), "Supply the actual deployment reference")
+        level = signal(record.get("metric"), record.get("value"))
+        if level != "normal":
+            require(meaningful(record.get("follow_up")), "Link follow-up for an abnormal reading")
+        if level == "incident":
+            follow = record["follow_up"]
+            require(follow != meta["id"], "Create a new corrective intent")
+            return follow
+
+
+def digest(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def evaluate(root, key):
+    path = path_for(root, key)
+    meta = load(path / "change.json")
+    validate_meta(meta, key)
+    elevated = meta["risks"] != ["routine"]
+    docs, evidence, decisions = {}, {}, []
+    result = dict(id=key, title=meta["title"], elevated=elevated, completed=[], missing=[],
+                  status="draft", reason="", revision=None)
+    for stage, item in FLOW.items():
+        result.update(stage=stage, agent=item["agent"], skill=item["skill"])
+        try:
+            name = item["file"]
+            docs[name] = document(path, name)
+            if stage == "design":
+                criteria(docs[name])
+                if elevated:
+                    docs["threat-model.md"] = document(path, "threat-model.md")
+            if stage in ("build", "test", "review", "release", "observe"):
+                record = load(path / (stage + ".json"))
+                follow = check_evidence(stage, record, evidence, docs, meta)
+                if follow:
+                    linked = path_for(root, follow)
+                    validate_meta(load(linked / "change.json"), follow)
+                    document(linked, "intent.md")
+                evidence[stage] = record
+                result["revision"] = record["revision"]
+            roles = list(POLICY["roles"][stage])
+            if elevated:
+                roles += POLICY["elevated"].get(stage, [])
+            stamp = digest([list(FLOW.items()), POLICY, meta, docs, evidence, decisions, stage])
+            result["digest"] = stamp
+            excluded = {actor(meta["author"])}
+            if "build" in evidence:
+                excluded.add(actor(evidence["build"]["implementer"]))
+            directory = path / "decisions"
+            require(not directory.is_symlink(), "Linked decisions directory")
+            for role in roles:
+                file = directory / f"{stage}-{role}-{stamp}.json"
+                if not file.exists():
+                    result["missing"].append(role)
+                    continue
+                decision = load(file)
+                require(isinstance(decision, dict) and decision.get("digest") == stamp
+                        and decision.get("role") == role and decision.get("stage") == stage
+                        and meaningful(decision.get("reference")), "Invalid decision record")
+                who = actor(decision.get("by"))
+                require(who not in excluded, "Approval must be independent for each role")
+                excluded.add(who)
+                decisions.append(decision)
+            if result["missing"]:
+                return dict(result, status="awaiting", reason="Human decision references required",
+                            excluded=sorted(excluded))
+            result["completed"].append(stage)
+        except (ValueError, OSError, TypeError, KeyError) as err:
+            result.pop("digest", None)
+            return dict(result, reason=str(err), missing=[])
+    return dict(result, stage="complete", status="complete", agent=None, skill=None)
+
+
+def record_decision(root, key, stage, role, by, reference, expected):
+    state = evaluate(root, key)
+    require(state["status"] == "awaiting" and stage == state["stage"] and role in state["missing"],
+            "No matching outstanding gate")
+    require(expected == state["digest"], "Stale digest. Review the current evidence again.")
+    require(actor(by) not in state["excluded"], "Choose an independent approver")
+    require(meaningful(reference), "Supply an external approval reference")
+    directory = path_for(root, key) / "decisions"
+    directory.mkdir(exist_ok=True)
+    save_new(directory / f"{stage}-{role}-{expected}.json",
+             dict(stage=stage, role=role, by=by, reference=reference, digest=expected))

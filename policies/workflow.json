@@ -1,0 +1,42 @@
+{
+  "intent": {
+    "file": "intent.md",
+    "agent": "product-manager",
+    "skill": "capture-intent"
+  },
+  "design": {
+    "file": "spec.md",
+    "agent": "architect",
+    "skill": "generate-spec"
+  },
+  "plan": {
+    "file": "plan.md",
+    "agent": "architect",
+    "skill": "implementation-plan"
+  },
+  "build": {
+    "file": "build.md",
+    "agent": "developer",
+    "skill": "secure-coding"
+  },
+  "test": {
+    "file": "tests.md",
+    "agent": "quality-engineer",
+    "skill": "generate-tests"
+  },
+  "review": {
+    "file": "review.md",
+    "agent": "code-reviewer",
+    "skill": "review-code"
+  },
+  "release": {
+    "file": "release.md",
+    "agent": "release-manager",
+    "skill": "release-readiness"
+  },
+  "observe": {
+    "file": "observation.md",
+    "agent": "sre",
+    "skill": "incident-analysis"
+  }
+}

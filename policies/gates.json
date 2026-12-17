@@ -1,0 +1,51 @@
+{
+  "roles": {
+    "intent": [
+      "product"
+    ],
+    "design": [
+      "product"
+    ],
+    "plan": [
+      "engineering"
+    ],
+    "build": [],
+    "test": [],
+    "review": [
+      "code-owner"
+    ],
+    "release": [
+      "release-manager"
+    ],
+    "observe": []
+  },
+  "sensitive": [
+    "identity",
+    "personal-data",
+    "cross-region",
+    "privilege",
+    "production-infrastructure",
+    "ai-tools"
+  ],
+  "elevated": {
+    "design": [
+      "security"
+    ],
+    "plan": [
+      "tech-lead"
+    ],
+    "review": [
+      "security"
+    ]
+  },
+  "signals": {
+    "error-rate": {
+      "warn": 0.01,
+      "incident": 0.03
+    },
+    "ci-failure-rate": {
+      "warn": 0.05,
+      "incident": 0.15
+    }
+  }
+}

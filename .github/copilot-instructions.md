@@ -1,0 +1,1 @@
+Read AGENTS.md before work. For SDLC requests start with the sdlc-orchestrator profile and .agents/skills/sdlc-orchestrate/SKILL.md. Use the stage reported by python -m sdlc status ID. Human decision records and production actions stay outside the assistant.

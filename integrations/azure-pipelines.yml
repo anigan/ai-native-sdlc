@@ -1,0 +1,21 @@
+# Optional validation pipeline. Connect it in Azure DevOps after review.
+trigger:
+  branches:
+    include:
+      - main
+pool:
+  vmImage: ubuntu-24.04
+steps:
+  - checkout: self
+    persistCredentials: false
+    fetchDepth: 0
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: '3.12'
+  - script: |
+      set -eu
+      python tools/render.py --check
+      python -m unittest discover -s tests -v
+      python -m sdlc demo
+      python -m sdlc dashboard --markdown
+    displayName: Verify SDLC framework

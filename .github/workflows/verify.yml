@@ -1,0 +1,28 @@
+name: Verify SDLC
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Check generated adapters
+        run: python3 tools/render.py --check
+      - name: Run workflow and policy tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Exercise the complete demo
+        run: python3 -m sdlc demo
+      - name: Summarize change evidence
+        run: python3 -m sdlc dashboard --markdown >> "$GITHUB_STEP_SUMMARY"
