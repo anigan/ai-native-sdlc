@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tools.install import install
+from tools.install import ROOT, install
 
 
 class Install(unittest.TestCase):
@@ -11,7 +11,7 @@ class Install(unittest.TestCase):
             root = Path(folder)
             expected = install(root)
             self.assertIn("AGENTS.md", expected)
-            for name in ("sdlc/.gitignore", "sdlc/branches.py", "policies/factory.json", "tests/test_factory.py"):
+            for name in ("sdlc/.gitignore", "sdlc/LICENSE", "sdlc/branches.py", "policies/factory.json", "tests/test_factory.py"):
                 self.assertIn(name, expected)
             self.assertFalse(list(root.iterdir()))
             self.assertNotIn(".github/workflows/verify.yml", expected)
@@ -32,6 +32,9 @@ class Install(unittest.TestCase):
             (root / "REVIEW.md").write_text("mine", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "REVIEW.md"):
                 install(root, True, append=True)
+
+    def test_license_travels_with_the_code(self):
+        self.assertEqual((ROOT / "sdlc/LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
 
     def test_one_client(self):
         with tempfile.TemporaryDirectory() as folder:

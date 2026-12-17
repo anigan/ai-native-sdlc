@@ -160,3 +160,7 @@ The installer skips identical files and checks for conflicts before copying. Res
 Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json), [gate policy](policies/gates.json) and [factory limits](policies/factory.json) at their sources. Changing routing or gate policy reopens the approvals of every change in flight, so do it on its own branch. Run `python tools/render.py` after changing roles or skills. It regenerates all three sets of profiles, the Claude skill copies and the plugin manifests. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
 
 This implementation adapts the six-stage approach in Anthropic's [The AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook). The checkpoint schema, CLI, thresholds and examples are project choices.
+
+## License
+
+[MIT](LICENSE). The installer adds a copy at sdlc/LICENSE. Keep it with the installed files.

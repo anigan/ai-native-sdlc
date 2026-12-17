@@ -4,6 +4,7 @@
   "author": {
     "name": "Anirudh Gandhi"
   },
+  "license": "MIT",
   "homepage": "https://github.com/anigan/ai-native-sdlc",
   "repository": "https://github.com/anigan/ai-native-sdlc",
   "skills": "./.agents/skills/",

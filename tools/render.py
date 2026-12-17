@@ -46,7 +46,7 @@ def outputs():
             yield f".claude/skills/{file.parent.name}/SKILL.md", file.read_text(encoding="utf-8")
     # Plugin manifests exist only in the framework repository, not in projects that installed it.
     if present(".claude-plugin"):
-        about = dict(name=PLUGIN, description=SUMMARY, author=dict(name="Anirudh Gandhi"),
+        about = dict(name=PLUGIN, description=SUMMARY, author=dict(name="Anirudh Gandhi"), license="MIT",
                      homepage="https://github.com/anigan/" + PLUGIN,
                      repository="https://github.com/anigan/" + PLUGIN)
         listing = dict(name=PLUGIN, owner=about["author"], metadata=dict(description=SUMMARY),
