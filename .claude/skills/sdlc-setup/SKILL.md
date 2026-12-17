@@ -10,4 +10,4 @@ The sdlc skills and agents need files inside the project: the sdlc/ command line
 3. Ask which assistants the team uses: claude, codex, copilot or all. Preview with python3 "SOURCE/tools/install.py" . --client NAME, repeating --client as needed. Show the file list.
 4. If AGENTS.md, CLAUDE.md or .github/copilot-instructions.md already exists, explain that --append-instructions adds a marked section at the end and leaves the existing text alone. Any other conflict needs the person to resolve it. Never overwrite a file.
 5. After the person agrees, run the same command with --apply. Then run python3 tools/render.py --check, python3 -m unittest discover -s tests and python3 -m sdlc demo. Report the results and ask the person to review and commit the files to the main branch before starting a change.
-6. Leave the factory off. Tell the person to restart the assistant if the new skills or agents do not appear.
+6. Tell the person to restart the assistant if the new skills or agents do not appear.

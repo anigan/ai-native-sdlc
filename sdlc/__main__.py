@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from . import branches, factory
+from . import branches
 from .engine import (ARTIFACTS, CLARIFY, POLICY, ROOT, STAGES, answer, ask, declare, evaluate, init,
                      path_for, record_decision, require, signal)
 
@@ -86,10 +86,8 @@ def parse():
     watch.add_argument("--source")
     watch.add_argument("--author")
     watch.add_argument("--risk", action="append", choices=["routine", *POLICY["sensitive"]])
-    actions.add_parser("demo", help="Walk a synthetic change in a temporary directory").add_argument(
-        "--factory", action="store_true", help="Run three synthetic features in parallel instead")
+    actions.add_parser("demo", help="Walk a synthetic change in a temporary directory")
     branches.add_parser(actions)
-    factory.add_parser(actions)
     ingest = actions.add_parser("import-event", help="Convert a saved event to a draft change")
     ingest.add_argument("kind", choices=["github", "ado", "azure-monitor", "mcp"])
     ingest.add_argument("file", type=Path)
@@ -104,13 +102,8 @@ def main():
     root = ARTIFACTS
     if args.cmd == "feature":
         return branches.run(args)
-    if args.cmd == "factory":
-        return factory.run(args)
     if args.cmd == "demo":
-        if args.factory:
-            from .factory_demo import walk
-        else:
-            from .demo import walk
+        from .demo import walk
         with tempfile.TemporaryDirectory() as tmp:
             for row in walk(Path(tmp)):
                 print(row)

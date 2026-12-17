@@ -14,4 +14,4 @@ Use the SDLC workflow for a tracked product change or when asked to use it. Answ
 
 ## Maintaining this framework
 
-Edit roles in policies/roles.json and canonical skills in .agents/skills. Run `python tools/render.py` and include generated profiles in the same change. Run `python tools/render.py --check`, `python -m unittest discover -s tests -v`, `python -m sdlc demo` and `python -m sdlc demo --factory`. Use an ordinary branch name such as docs/topic, not feature/ID. Change gate policy on a branch of its own. Do not change real evidence while testing. Keep demo identities and synthetic decisions in temporary directories.
+Edit roles in policies/roles.json and canonical skills in .agents/skills. Run `python tools/render.py` and include generated profiles in the same change. Run `python tools/render.py --check`, `python -m unittest discover -s tests -v`, `python -m sdlc demo`. Use an ordinary branch name such as docs/topic, not feature/ID. Change gate policy on a branch of its own. Do not change real evidence while testing. Keep demo identities and synthetic decisions in temporary directories.

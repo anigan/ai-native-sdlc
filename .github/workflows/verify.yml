@@ -48,8 +48,6 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Exercise the complete demo
         run: python3 -m sdlc demo
-      - name: Exercise parallel features and the factory
-        run: python3 -m sdlc demo --factory
       - name: Check that the branch may land
         if: github.event_name == 'pull_request'
         env:

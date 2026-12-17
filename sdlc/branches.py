@@ -11,7 +11,7 @@ from .engine import (POLICY, ROOT, evaluate, init, load, path_for, require, uniq
 
 PREFIX = "feature/"
 # Every decision digest covers these two files. Editing them reopens all changes in flight.
-GATE_FILES = {"policies/gates.json", "policies/workflow.json", "policies/factory.json",
+GATE_FILES = {"policies/gates.json", "policies/workflow.json",
               "policies/attestation.json"}
 
 

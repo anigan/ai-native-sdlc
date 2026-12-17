@@ -15,8 +15,19 @@ from sdlc import branches
 from sdlc.branches import Stale, changed, check, close, commit, commit_id, gate, git, reopen, start, survey, sync
 from sdlc.demo import CONTENT
 from sdlc.engine import evaluate, init, meaningful, criteria, record_decision
-from sdlc.factory_demo import new_repo
 
+
+def new_repo(folder, items):
+    repo = folder / "project"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q", "-b", "main")
+    for name, value in {"user.name": "Fixture", "user.email": "fixture@example.invalid",
+                        "commit.gpgsign": "false", "core.hooksPath": ".git/no-hooks"}.items():
+        git(repo, "config", name, value)
+    (repo / "README.md").write_text("Fixture\n", encoding="utf-8")
+    (repo / "backlog.json").write_text(json.dumps(items), encoding="utf-8")
+    commit(repo, "fixture", ".")
+    return repo
 
 @unittest.skipUnless(shutil.which("git"), "Git required")
 class Branches(unittest.TestCase):

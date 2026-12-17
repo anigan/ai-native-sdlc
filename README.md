@@ -12,7 +12,6 @@ python -m sdlc demo
 
 The demo runs a fictional tenant-scoped delivery filter through eight checkpoints in a temporary folder. It then changes the specification and proves that the prior design approval no longer counts. The final line should read `Edited specification | returned to design for fresh review`.
 
-Add `--factory` to watch three features move through separate branches at the same time, including one that waits for another to land.
 
 ## Install the skills and agents
 
@@ -48,7 +47,7 @@ Give the assistant this task.
 | Claude Code | Run /sdlc-orchestrate with a change ID | [.claude/agents](.claude/agents) |
 | GitHub Copilot | Select sdlc-orchestrator in a client with custom agents | [.github/agents](.github/agents) |
 
-Client support and permissions vary. If delegated roles are unavailable, the primary session can read the [routing skill](.agents/skills/sdlc-orchestrate/SKILL.md) and run procedures directly. Independent review still requires a different reviewer. The CLI calls a model only if you enable the [factory](#scale-to-a-software-factory).
+Client support and permissions vary. If delegated roles are unavailable, the primary session can read the [routing skill](.agents/skills/sdlc-orchestrate/SKILL.md) and run procedures directly. Independent review still requires a different reviewer. The CLI never calls a model.
 
 ## How a change moves
 
@@ -115,21 +114,13 @@ python -m sdlc feature check PAY-42
 
 `list` shows each feature's next step and any files two features both want. `sync` brings in what has landed on main. `check` decides whether the branch may land, and CI runs the same check on its pull request.
 
-When another feature lands first, your approvals survive as long as it touched none of your files. If it did, the check asks for a new candidate with fresh tests and review. Land with a **merge commit**. Squash and rebase merges discard the reviewed commit, and the release check will then refuse the change. See [parallel features](docs/parallel-and-factory.md).
+When another feature lands first, your approvals survive as long as it touched none of your files. If it did, the check asks for a new candidate with fresh tests and review. Land with a **merge commit**. Squash and rebase merges discard the reviewed commit, and the release check will then refuse the change. See [parallel features](docs/parallel-features.md).
 
-## Scale to a software factory
+## Software factory
 
-The factory is optional and off by default. It opens changes from a backlog, sends each one to the right agent, sends failed work back to the developer, rehearses landing the finished features together and stops wherever a person has to decide.
+The backlog-driven factory now lives in its own project: https://github.com/anigan/theseus-factory.
 
-```sh
-python -m sdlc factory status --markdown
-python -m sdlc factory run --passes 10
-python -m sdlc factory train
-```
-
-Turn it on by setting `enabled` to true in [factory.json](policies/factory.json) after choosing a runner and limits. It never records a decision, pushes, merges to main or deploys. Read [the factory guide](docs/parallel-and-factory.md#run-the-factory) first.
-
-**Trust boundary.** By default, decision files are local receipts. They do not authenticate approvers. Turn on [attestation](docs/operations.md#bind-approvals-to-identity) to accept a receipt only when GitHub (or another verifier) confirms the same digest, role and actor, and still does. Factory agents run in a rootless container by default with an environment allowlist, no host credentials and a read-only .git mirror. The `host` runner is an explicit opt-in. Still enforce required reviews and environment protection in a separately administered system. This project cannot grant production access or deploy software.
+**Trust boundary.** By default, decision files are local receipts. They do not authenticate approvers. Turn on [attestation](docs/operations.md#bind-approvals-to-identity) to accept a receipt only when GitHub (or another verifier) confirms the same digest, role and actor, and still does. Still enforce required reviews and environment protection in a separately administered system. This project cannot grant production access or deploy software.
 
 ## Operate and evaluate
 
@@ -157,7 +148,7 @@ The installer skips identical files and checks for conflicts before copying. Res
 
 ## Maintain the framework
 
-Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json), [gate policy](policies/gates.json) and [factory limits](policies/factory.json) at their sources. Changing routing or gate policy reopens the approvals of every change in flight, so do it on its own branch. Run `python tools/render.py` after changing roles or skills. It regenerates all three sets of profiles, the Claude skill copies and the plugin manifests. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
+Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json) and [gate policy](policies/gates.json) at their sources. Changing routing or gate policy reopens the approvals of every change in flight, so do it on its own branch. Run `python tools/render.py` after changing roles or skills. It regenerates all three sets of profiles, the Claude skill copies and the plugin manifests. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
 
 This implementation adapts the six-stage approach in Anthropic's [The AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook). The checkpoint schema, CLI, thresholds and examples are project choices.
 

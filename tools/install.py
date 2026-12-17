@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMON = ["AGENTS.md", "REVIEW.md", "sdlc", "sdlc/.gitignore", "sdlc/LICENSE", "templates", "policies",
           "hooks/check_candidate.py", "hooks/require_plan.py",
           ".agents/skills", "tools/render.py", "tools/score.py", "evaluations", "tests/test_branches.py",
-          "tests/test_candidate.py", "tests/test_clarify.py", "tests/test_factory.py",
+          "tests/test_candidate.py", "tests/test_clarify.py",
           "tests/test_profiles.py", "tests/test_score.py", "tests/test_workflow.py"]
 CLIENTS = {"codex": [".codex/agents"], "claude": [".claude/agents", ".claude/skills", "CLAUDE.md"],
            "copilot": [".github/agents", ".github/copilot-instructions.md"]}

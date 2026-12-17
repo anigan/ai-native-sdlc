@@ -2,7 +2,7 @@
 
 ## Choose the scope
 
-Keep one change per directory under artifacts/ and one branch per change. Start it with `python -m sdlc feature start` as described in [parallel features](parallel-and-factory.md). Use an uppercase ID such as PAY-42. Treat change.json as the index. Keep the authoritative ticket or incident reference in source. Use a stable handle for author. In a public project use only publishable content, including in logs and URLs.
+Keep one change per directory under artifacts/ and one branch per change. Start it with `python -m sdlc feature start` as described in [parallel features](parallel-features.md). Use an uppercase ID such as PAY-42. Treat change.json as the index. Keep the authoritative ticket or incident reference in source. Use a stable handle for author. In a public project use only publishable content, including in logs and URLs.
 
 Use one or more --risk flags from [gates.json](../policies/gates.json). Use routine alone only if no elevated category applies. A change involving identity, personal data, cross-region movement, privilege, production infrastructure or AI tools needs additional review. Reclassify the change whenever its scope expands.
 

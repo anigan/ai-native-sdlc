@@ -1,15 +1,11 @@
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
-import shutil
-import subprocess
-import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
-from sdlc import attest, branches, engine, factory, sandbox
+from sdlc import attest, branches, engine
 from sdlc.demo import KEY, fixture
 from sdlc.engine import evaluate, record_decision
 
@@ -122,65 +118,6 @@ class GitHubReview(unittest.TestCase):
         self.assertEqual(attest.codeowners("* @Alice @acme/team # @no\n/docs/ bob@x.com @carol\n"), {"alice", "carol"})
 
 
-class Sandbox(unittest.TestCase):
-    def cfg(self, **box):
-        return dict(isolation="container", sandbox=dict(dict(image="agent:1", engine="docker"), **box))
-
-    def test_gate_files_cover_factory_limits(self):
-        self.assertLessEqual({"policies/factory.json", "policies/attestation.json"}, branches.GATE_FILES)
-
-    def test_default_is_container_and_host_is_opt_in(self):
-        self.assertEqual(factory.settings()["isolation"], "container")
-        self.assertEqual(sandbox.runner_for(dict(isolation="host")).isolation, "host")
-        with self.assertRaises(ValueError):
-            sandbox.validate(dict(isolation="vm"))
-        with self.assertRaisesRegex(ValueError, "image"):
-            sandbox.validate(dict(isolation="container"))
-        with self.assertRaisesRegex(ValueError, "allowlist"):
-            sandbox.validate(self.cfg(network="allowlist"))
-
-    def test_command_line_isolation(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {"AWS_SECRET": "x", "KEEP": "1", "GH_TOKEN": "t"}):
-            runner = sandbox.ContainerRunner(self.cfg(env_allow=["KEEP"]))
-            argv = runner.argv("docker", "n", tmp, ["agent", "go"], Path(tmp) / "m", Path(tmp) / "o", Path(tmp) / "p")
-            text = " ".join(argv)
-            self.assertIn("--network none", text)
-            self.assertIn("--cap-drop ALL", text)
-            self.assertIn("KEEP=1", text)
-            self.assertNotIn("AWS_SECRET", text)
-            self.assertNotIn("GH_TOKEN", text)
-            self.assertIn("dst=/gitmirror,readonly", text)
-            self.assertIn("dst=/work/.git,readonly", text)
-            self.assertEqual(argv[-2:], ["agent", "go"])
-            proxy = sandbox.ContainerRunner(self.cfg(network="allowlist", network_name="egress", proxy="http://p:3128",
-                                                     allow_hosts=["api.example.com"]))
-            line = " ".join(proxy.argv("docker", "n", tmp, ["a"], tmp, tmp, tmp))
-            self.assertIn("--network egress", line)
-            self.assertIn("HTTPS_PROXY=http://p:3128", line)
-
-    @unittest.skipUnless(shutil.which("git"), "Git required")
-    def test_mirror_is_read_only_copy_without_remotes(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp) / "r"
-            repo.mkdir()
-            run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
-            run("init", "-q")
-            run("-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "x")
-            run("remote", "add", "origin", "https://secret@example.com/x.git")
-            copy, objects, placeholder = sandbox.ContainerRunner(self.cfg()).mirror(repo, tmp)
-            self.assertNotIn("secret", (copy / "config").read_text())
-            self.assertTrue((copy / "HEAD").is_file() and objects.is_dir() and placeholder.is_file())
-            self.assertFalse((copy / "hooks").exists())
-
-    def test_process_tree_is_killed(self):
-        code = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', "
-                "'import time; time.sleep(60)']); print('x', flush=True); time.sleep(60)")
-        with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "log"
-            start = time.time()
-            self.assertIn("stopped after", factory.execute([sys.executable, "-c", code], Path(tmp), log, 0.03))
-            self.assertLess(time.time() - start, 30)
-
-
-if __name__ == "__main__":
-    unittest.main()
+class GateFiles(unittest.TestCase):
+    def test_attestation_policy_is_gate_file(self):
+        self.assertIn("policies/attestation.json", branches.GATE_FILES)
