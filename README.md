@@ -1,13 +1,36 @@
 # AI-native SDLC
 
-Take a software change from a request to a reviewed release candidate, then turn operational findings into the next change. Nine agent profiles share twelve skills across Codex, Claude Code and GitHub Copilot. A Python CLI tells the agent what is missing, which role owns the next step and when a human decision is due.
+Skills and agents that take a software change from a request to a reviewed release, then turn what you learn in production into the next change. They work in Claude Code, Codex and GitHub Copilot. Agents do the drafting, building and checking. People settle every question and make every decision.
 
-**Try it offline.** Python 3.11+ and Git are enough. No model, credentials or third-party Python packages are required for the demo.
+**It costs nothing to run.** There is no service, API key or paid dependency. Your assistant does the work within the plan you already have. A small offline Python tool keeps track of what is missing, who owns the next step and when a person has to decide.
+
+## Skills and agents
+
+You can ask in plain words. The assistant picks the skill from its description.
+
+| Say something like | Skill | Agent |
+| --- | --- | --- |
+| "What's next on PAY-42?" | sdlc-orchestrate | Orchestrator |
+| "Support needs to filter failed deliveries" | sdlc-capture-intent | Product manager |
+| "Design PAY-42" | sdlc-generate-spec | Architect |
+| "Threat model this" | sdlc-threat-model | Security reviewer |
+| "Plan the build" | sdlc-implementation-plan | Architect |
+| "Build it" or "Fix this bug" | sdlc-secure-coding | Developer |
+| "Prove it works" | sdlc-generate-tests | Quality engineer |
+| "Review PAY-42" | sdlc-review-code | Code reviewer |
+| "Is it ready to ship?" | sdlc-release-readiness | Release manager |
+| "Errors are creeping up" | sdlc-incident-analysis | SRE |
+| "The agent keeps making this mistake" | sdlc-continuous-evaluation | Quality engineer |
+| "Set this up in my project" | sdlc-setup | Any |
+
+## Try it offline
+
+Python 3.11+ and Git are enough. The demo calls no model.
 
 ```sh
 git clone https://github.com/anigan/ai-native-sdlc.git
 cd ai-native-sdlc
-python -m sdlc demo
+python3 -m sdlc demo
 ```
 
 The demo runs a fictional tenant-scoped delivery filter through eight checkpoints in a temporary folder. It then changes the specification and proves that the prior design approval no longer counts. The final line should read `Edited specification | returned to design for fresh review`.
@@ -31,9 +54,9 @@ The Codex plugin carries the skills only. Its agent profiles arrive with sdlc-se
 Use this repository as a starting point, or [copy the framework into a project](#add-to-an-existing-project). Start your assistant in the repository root. Use synthetic examples in public repositories.
 
 ```sh
-python -m sdlc feature start PAY-42 --title "Filter delivery events by outcome" --author sam --source demo/issue/83 --risk identity
+python3 -m sdlc feature start PAY-42 --title "Filter delivery events by outcome" --author sam --source demo/issue/83 --risk identity
 cd ../ai-native-sdlc-worktrees/PAY-42
-python -m sdlc status PAY-42
+python3 -m sdlc status PAY-42
 ```
 
 This creates branch `feature/PAY-42` in its own worktree, so you can start the next feature right away without disturbing this one.
@@ -82,9 +105,9 @@ The orchestrator reads the first incomplete checkpoint. A changed input invalida
 Agents must raise every open question and every assumption. Work on that change stops until a person settles each one.
 
 ```sh
-python -m sdlc ask PAY-42 --stage intent --kind assumption --text "Only support staff need this"
-python -m sdlc answer PAY-42 Q-1 --by casey --text "Support staff and tenant admins"
-python -m sdlc answer PAY-42 Q-2 --by casey --confirm
+python3 -m sdlc ask PAY-42 --stage intent --kind assumption --text "Only support staff need this"
+python3 -m sdlc answer PAY-42 Q-1 --by casey --text "Support staff and tenant admins"
+python3 -m sdlc answer PAY-42 Q-2 --by casey --confirm
 ```
 
 - Intent, design and plan cannot be approved while one of their questions is open, and the build cannot start before the plan is approved.
@@ -94,6 +117,17 @@ python -m sdlc answer PAY-42 Q-2 --by casey --confirm
 - The plugin's hook refuses product edits before the plan gate in all three clients. The pull request check refuses them even without the plugin.
 
 No tool can detect an assumption that an agent never mentions. Approvers should still look for one.
+
+## Bugs start with a failing test
+
+Start a bug fix with `--fix`. The agent has to reproduce the bug in a test, see it fail and lock that test before its build is accepted.
+
+```sh
+python3 -m sdlc feature start FIX-7 --fix --title "Empty filter shows every tenant" --author sam --source issues/91 --risk identity
+python3 -m sdlc lock-test FIX-7 tests/test_filter.py --failure "AssertionError: 3 tenants returned, expected 1"
+```
+
+A locked test cannot change. The hook refuses the edit and the branch check refuses the result. If the test is wrong, a person releases it with `unlock-test` and gives a reason. The tool records the failure the agent reports and does not run the test, so the reviewer confirms that it fails on the base branch.
 
 ## Work on several features at once
 
@@ -108,9 +142,9 @@ flowchart LR
 ```
 
 ```sh
-python -m sdlc feature list --markdown
-python -m sdlc feature sync PAY-42
-python -m sdlc feature check PAY-42
+python3 -m sdlc feature list --markdown
+python3 -m sdlc feature sync PAY-42
+python3 -m sdlc feature check PAY-42
 ```
 
 `list` shows each feature's next step and any files two features both want. `sync` brings in what has landed on main. `check` decides whether the branch may land, and CI runs the same check on its pull request.
@@ -122,33 +156,41 @@ When another feature lands first, your approvals survive as long as it touched n
 The factory is optional and off by default. It opens changes from a backlog, sends each one to the right agent, sends failed work back to the developer, rehearses landing the finished features together and stops wherever a person has to decide.
 
 ```sh
-python -m sdlc factory status --markdown
-python -m sdlc factory run --passes 10
-python -m sdlc factory train
+python3 -m sdlc factory status --markdown
+python3 -m sdlc factory run --passes 10
+python3 -m sdlc factory train
 ```
 
-Turn it on by setting `enabled` to true in [factory.json](policies/factory.json) after choosing a runner and limits. It never records a decision, pushes, merges to main or deploys. Read [the factory guide](docs/parallel-and-factory.md#run-the-factory) first.
+Turn it on by setting `enabled` to true in [factory.json](policies/factory.json) after choosing a runner and limits. It never records a decision, pushes, merges to main or deploys. Agents it starts use your assistant's normal allowance, so begin with low limits. Read [the factory guide](docs/parallel-and-factory.md#run-the-factory) first.
 
 **Trust boundary.** Decision files are local receipts. They do not authenticate approvers. Enforce real identity, required reviews and environment protection in a separately administered system. This project cannot grant production access or deploy software.
 
 ## Operate and evaluate
 
 ```sh
-python -m sdlc dashboard --markdown
-python -m sdlc signal error-rate 0.04
-python tools/render.py --check
-python -m unittest discover -s tests -v
+python3 -m sdlc dashboard --markdown
+python3 -m sdlc signal error-rate 0.04
+python3 -m sdlc drift readings.txt
+python3 -m sdlc metrics --markdown
+python3 tools/render.py --check
+python3 -m unittest discover -s tests -v
 ```
 
-The dashboard covers the changes on the current branch and shows current stage, elevated changes and outstanding decisions. JSON output is the default. [Integration instructions](docs/integrations.md) cover GitHub Actions, Azure Pipelines, event imports, monitoring, MCP and scoring live agent trials.
+The dashboard covers the changes on the current branch and shows current stage, elevated changes and outstanding decisions. JSON output is the default.
+
+`drift` compares the latest readings with their own history and finds slow change that a fixed limit misses. Give it at least 28 numbers, oldest first. `metrics` reads Git history and shows the hours to each approval, rebuilds and repeated approvals. Both are offline.
+
+The plugin's hook also refuses shell commands that deploy to production. It matches text, so keep a protected pipeline as the real gate.
+
+[Integration instructions](docs/integrations.md) cover GitHub Actions, Azure Pipelines, event imports, monitoring, MCP and scoring live agent trials.
 
 ## Add to an existing project
 
 From a clean framework checkout, preview the file list, review it and then apply it to an existing directory on a working branch.
 
 ```sh
-python tools/install.py ../my-project
-python tools/install.py ../my-project --apply
+python3 tools/install.py ../my-project
+python3 tools/install.py ../my-project --apply
 ```
 
 Add `--client claude`, `--client codex` or `--client copilot` to install profiles for some assistants only. If the project already has AGENTS.md, CLAUDE.md or Copilot instructions, add `--append-instructions` to put these rules in a marked section below the existing text.
@@ -157,7 +199,7 @@ The installer skips identical files and checks for conflicts before copying. Res
 
 ## Maintain the framework
 
-Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json), [gate policy](policies/gates.json) and [factory limits](policies/factory.json) at their sources. Changing routing or gate policy reopens the approvals of every change in flight, so do it on its own branch. Run `python tools/render.py` after changing roles or skills. It regenerates all three sets of profiles, the Claude skill copies and the plugin manifests. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
+Edit [roles](policies/roles.json), [skills](.agents/skills), [routing](policies/workflow.json), [gate policy](policies/gates.json) and [factory limits](policies/factory.json) at their sources. Changing routing or gate policy reopens the approvals of every change in flight, so do it on its own branch. Run `python3 tools/render.py` after changing roles or skills. It regenerates all three sets of profiles, the Claude skill copies and the plugin manifests. Include the generated files in review. See [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md).
 
 This implementation adapts the six-stage approach in Anthropic's [The AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook). The checkpoint schema, CLI, thresholds and examples are project choices.
 

@@ -13,7 +13,7 @@ Each change gets a branch named feature/ID, a worktree beside the repository and
 | `feature open ID` | Reattaches a worktree, or opens a fresh one for release evidence after landing |
 | `feature close ID` | Removes the worktree and branch once everything on it is on the base |
 
-Run them as `python -m sdlc feature ...`. Commit the framework to main before the first start, because every worktree is created from it.
+Run them as `python3 -m sdlc feature ...`. Commit the framework to main before the first start, because every worktree is created from it.
 
 ### Declare the files
 
@@ -29,7 +29,8 @@ Run them as `python -m sdlc feature ...`. Commit the framework to main before th
 2. Evidence is complete through review. Even a draft may not contain product changes before its plan gate passes.
 3. Every product file comes either from the reviewed candidate or from the base. An edit slipped into a merge commit is refused.
 4. No file in the candidate has also changed on the base. Otherwise sync and record a new candidate.
-5. The candidate stays inside scope.json, and its prerequisites have landed.
+5. A bug fix has not changed its locked tests.
+6. The candidate stays inside scope.json, and its prerequisites have landed.
 
 Rule 4 compares files, not behaviour. Two features can still break each other through different files. Run the test suite on the combined result before merging, either in CI with the branch up to date or with `factory train`.
 
@@ -38,7 +39,7 @@ Rule 4 compares files, not behaviour. Two features can still break each other th
 1. Push feature/ID and open a draft pull request. Mark it ready when review is complete.
 2. Merge with a merge commit. The reviewed commit has to stay in history.
 3. Run `feature close ID`, then `feature open ID` for release and observation evidence. Land that through a second pull request. Only evidence may change on it.
-4. On main, check the release with `python hooks/check_candidate.py ID --through release --revision SHA --environment NAME --landed`.
+4. On main, check the release with `python3 hooks/check_candidate.py ID --through release --revision SHA --environment NAME --landed`.
 
 On GitHub, protect main with three settings. Require the verify job. Require branches to be up to date. Allow merge commits only.
 
@@ -60,10 +61,10 @@ flowchart LR
 
 ### Turn it on
 
-1. Try `python -m sdlc demo --factory`. It uses a scripted agent and simulated reviewers.
+1. Try `python3 -m sdlc demo --factory`. It uses a scripted agent and simulated reviewers.
 2. Review [factory.json](../policies/factory.json). Pick a runner, set the limits and replace `verify` with the commands that prove your product works.
 3. Set `enabled` to true and commit through review.
-4. Create backlog.json in the repository root, highest priority first. Use publishable content only.
+4. Create backlog.json in the repository root, highest priority first. Use publishable content only. Set `"fix": true` for a bug.
 
 ```json
 [
@@ -72,7 +73,7 @@ flowchart LR
 ]
 ```
 
-5. Run `python -m sdlc factory run --passes 10`. It stops early when only people can move work forward. Repeat it by hand or from a scheduler. A second run refuses to start while one is active.
+5. Run `python3 -m sdlc factory run --passes 10`. It stops early when only people can move work forward. Repeat it by hand or from a scheduler. A second run refuses to start while one is active.
 
 ### Work the decision queue
 
@@ -117,4 +118,6 @@ Logs and run state are under .git/sdlc-factory and are never committed. Logs can
 
 A runner is a list of arguments, run without a shell. `{prompt}`, `{role}`, `{id}`, `{stage}` and `{python}` are replaced when they are a whole argument. Runners for Claude Code, Codex and GitHub Copilot CLI are supplied. The Claude Code and Copilot runners may edit files and run status, check, ask, declare and unittest. Add your own build and test commands to their allowed tools, and leave `sdlc answer` and `sdlc record` out. Codex limits writes to the workspace but does not limit commands by name. Choose one for a single run with `--runner NAME`.
 
-Codex skips the plan hook until you trust it. The factory checks every run itself, so it does not depend on the hook.
+A run uses the allowance of the assistant you choose, and an API key is billed if you configured that client with one. Start with max_agents at 1.
+
+Codex skips the plugin hook until you trust it. The factory checks every run itself, so it does not depend on the hook.

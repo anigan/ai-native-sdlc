@@ -6,8 +6,8 @@ import sys
 import tempfile
 import unittest
 
-from hooks.require_plan import blocked, targets
-from sdlc.branches import check, commit, commit_id, git, start
+from hooks.guard import blocked, targets
+from sdlc.branches import check, commit, commit_id, git, lock_tests, start
 from sdlc.demo import KEY, advance, fixture
 from sdlc.engine import answer, ask, declare, evaluate, load, record_decision
 
@@ -135,14 +135,39 @@ class BuildGuard(unittest.TestCase):
         self.assertEqual(targets({"tool_input": None}), [])
 
     def test_hook_reply(self):
-        done = subprocess.run([sys.executable, str(ROOT / "hooks/require_plan.py")], text=True, capture_output=True,
+        done = subprocess.run([sys.executable, str(ROOT / "hooks/guard.py")], text=True, capture_output=True,
                               input=json.dumps(self.event(path="app.py")))
         reply = json.loads(done.stdout)["hookSpecificOutput"]
         self.assertEqual((done.returncode, reply["permissionDecision"]), (0, "deny"))
         self.assertIn("may not be built yet", reply["permissionDecisionReason"])
 
+    def test_locked_test_cannot_be_edited(self):
+        path = start(self.repo, "FIX-1", "sam", "Fix filter", ["routine"], "issue/2", commit_id(self.repo, "main"), fix=True)
+        (path / "test_a.py").write_text("assert fixed", encoding="utf-8")
+        lock_tests(path, "FIX-1", ["test_a.py"], "AssertionError: every tenant returned")
+        event = dict(cwd=str(path), tool_input=dict(path="test_a.py"))
+        self.assertIn("test_a.py reproduces the bug", blocked(event))
+        self.assertIn("may not be built yet", blocked(dict(event, tool_input=dict(path="app.py"))))
+
+    def test_production_commands(self):
+        def run(command, tool="Bash", cwd=None):
+            return blocked(dict(cwd=str(cwd or self.repo), tool_name=tool, tool_input=dict(command=command)))
+
+        for command in ("make deploy ENV=production", "kubectl --context prod apply -f app.yaml",
+                        "cd infra/prod && terraform apply -auto-approve", "ENV=production ./deploy.sh",
+                        "gh workflow run deploy.yml -f env=prod", "bash -c 'npm run deploy -- --prod'",
+                        "git pull && vercel deploy --prod"):
+            self.assertIn("do not deploy", run(command), command)
+        self.assertIn("do not deploy", run("./deploy.sh prod", "powershell", self.repo / "sdlc"))
+        for command in ("make deploy ENV=staging", "terraform plan -var env=prod", "git commit -m 'deploy; production'",
+                        "grep -rn 'deploy production' .", "cat > r.md <<'EOF'\ndeploy to production\nEOF",
+                        "python3 -m sdlc ask PAY-1 --stage plan --kind question --text 'Deploy; to production when?'",
+                        "pytest tests/test_deploy_production.py", "npm install --production"):
+            self.assertEqual(run(command), "", command)
+        self.assertEqual(run("make deploy ENV=production", cwd=self.repo.parent), "")
+
     def test_hook_never_breaks_a_client(self):
-        done = subprocess.run([sys.executable, str(ROOT / "hooks/require_plan.py")], input="not json",
+        done = subprocess.run([sys.executable, str(ROOT / "hooks/guard.py")], input="not json",
                               text=True, capture_output=True)
         self.assertEqual(done.returncode, 0)
 

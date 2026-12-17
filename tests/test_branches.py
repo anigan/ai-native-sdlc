@@ -30,8 +30,8 @@ class Branches(unittest.TestCase):
     def base(self):
         return commit_id(self.repo, "main")
 
-    def open(self, key, scope, depends=()):
-        path = start(self.repo, key, "author", "Add a thing", ["routine"], "issue/1", self.base(), depends)
+    def open(self, key, scope, depends=(), fix=False):
+        path = start(self.repo, key, "author", "Add a thing", ["routine"], "issue/1", self.base(), depends, fix)
         (path / "artifacts" / key / "scope.json").write_text(
             json.dumps(dict(paths=scope, depends_on=list(depends))), encoding="utf-8")
         return path
@@ -171,6 +171,32 @@ class Branches(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             check_candidate.verify_tree(self.repo, rev)
         check_candidate.verify_shared(self.repo, rev, True, None)
+
+    def test_bug_fix_needs_a_locked_failing_test(self):
+        path = self.open("FIX-1", ["a.py", "test_a.py"], fix=True)
+        with self.assertRaisesRegex(AssertionError, "lock-test"):
+            self.candidate(path, "FIX-1", {"a.py": "bug", "test_a.py": "assert fixed"})
+        branches.lock_tests(path, "FIX-1", ["test_a.py"], "AssertionError: every tenant returned")
+        self.candidate(path, "FIX-1", {"a.py": "fixed"})
+        check(path, "FIX-1", self.base())
+        with self.assertRaisesRegex(ValueError, "changed after it was locked"):
+            (path / "test_a.py").write_text("assert True", encoding="utf-8")
+            branches.lock_tests(path, "FIX-1", ["test_a.py"], "AssertionError: again")
+        self.candidate(path, "FIX-1", {"test_a.py": "assert True"})
+        with self.assertRaisesRegex(ValueError, "changed a locked test: test_a.py"):
+            check(path, "FIX-1", self.base())
+        with self.assertRaisesRegex(ValueError, "A person must answer"):
+            branches.unlock_test(path, "FIX-1", "test_a.py", "sdlc-developer", "Wrong tenant in fixture")
+        branches.unlock_test(path, "FIX-1", "test_a.py", "casey", "Wrong tenant in fixture")
+        self.assertEqual(evaluate(path / "artifacts", "FIX-1")["stage"], "build")
+
+    def test_dropping_the_lock_file_reopens_intent(self):
+        path = self.open("FIX-1", ["a.py", "t.py"], fix=True)
+        (path / "t.py").write_text("t", encoding="utf-8")
+        branches.lock_tests(path, "FIX-1", ["t.py"], "AssertionError: reproduced")
+        self.candidate(path, "FIX-1", {"a.py": "fixed"})
+        (path / "artifacts/FIX-1/regression.json").unlink()
+        self.assertEqual(evaluate(path / "artifacts", "FIX-1")["stage"], "intent")
 
     def test_squash_is_reported(self):
         a = self.build("PAY-1", {"a.py": "a"})
